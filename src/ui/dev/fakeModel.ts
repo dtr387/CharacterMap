@@ -237,8 +237,7 @@ export function createFakeModel(file?: MapFileV1): CharacterMapModel {
 
     updateLink(id, patch) {
       const existing = getLink(id);
-      // The contract has no 'missing-link' code; nearest fit for a stale id.
-      if (!existing) throw new ModelError('missing-character', `No link ${id}`);
+      if (!existing) throw new ModelError('missing-link', `No link ${id}`);
       const next: Link = { ...existing, ...patch };
       assertLinkAllowed(next.sourceId, next.targetId, next.typeId, next.directed, id);
       links = links.map((l) => (l.id === id ? next : l));
@@ -246,7 +245,7 @@ export function createFakeModel(file?: MapFileV1): CharacterMapModel {
     },
 
     removeLink(id) {
-      if (!getLink(id)) throw new ModelError('missing-character', `No link ${id}`);
+      if (!getLink(id)) throw new ModelError('missing-link', `No link ${id}`);
       links = links.filter((l) => l.id !== id);
       emit({ kind: 'link-removed', id });
     },

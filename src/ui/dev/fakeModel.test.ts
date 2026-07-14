@@ -34,11 +34,16 @@ describe('createFakeModel', () => {
     expect(() => model.updateCharacter(c.id, { name: '' })).toThrowError(ModelError);
   });
 
-  it('removes a picture when the patch sets it to undefined', () => {
+  it('treats a present-but-undefined picture key as removal, like MapDocument', () => {
     const model = createFakeModel();
     const c = model.addCharacter({ name: 'Ada', position: pos, picture: 'data:image/png;base64,x' });
+    // A patch without the picture key leaves the picture untouched...
+    model.updateCharacter(c.id, { description: 'cartographer' });
+    expect(model.getCharacter(c.id)?.picture).toBe('data:image/png;base64,x');
+    // ...while an explicit undefined removes it (the UI's Remove button relies on this).
     model.updateCharacter(c.id, { picture: undefined });
     expect(model.getCharacter(c.id)?.picture).toBeUndefined();
+    expect('picture' in (model.getCharacter(c.id) ?? {})).toBe(false);
   });
 
   it('enforces the duplicate rule: two-way occupies both ordered pairs', () => {
