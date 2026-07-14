@@ -18,8 +18,13 @@ export const HANDLE_OFFSET_X = CARD_WIDTH / 2 + 0.16;
 /** Mouse-down travel below this (px) is a click, not a drag (spec, Interactions). */
 export const CLICK_DRAG_THRESHOLD_PX = 4;
 
-/** Window in which a second click on empty space cancels the clear-selection (ms). */
-export const DOUBLE_CLICK_GRACE_MS = 280;
+/**
+ * Two sub-threshold clicks within this window (and radius) are a double-click.
+ * The empty-space clear-selection is deferred by the same window so a
+ * double-click (create character) never also clears the selection.
+ */
+export const DOUBLE_CLICK_MS = 350;
+export const DOUBLE_CLICK_RADIUS_PX = 6;
 
 /** Gap between a node center and the ends of its link lines. */
 export const LINK_END_GAP = 0.95;

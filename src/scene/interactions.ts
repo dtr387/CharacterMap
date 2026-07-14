@@ -13,13 +13,23 @@
  *
  * The pointerdown listener is registered in the capture phase so that node
  * gestures can disable OrbitControls before it sees the event.
+ *
+ * Double-clicks are detected manually (two sub-threshold clicks within
+ * DOUBLE_CLICK_MS / DOUBLE_CLICK_RADIUS_PX) instead of the native 'dblclick'
+ * event: the native event also fires after clicks that dragged more than the
+ * 4px threshold, which would contradict the spec's click definition.
  */
 
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { CharacterId, CharacterMapModel, LinkId } from '../model';
 import type { SceneActions, SelectionStore } from '../app/types';
-import { CLICK_DRAG_THRESHOLD_PX, COLOR_RUBBER_BAND, DOUBLE_CLICK_GRACE_MS } from './constants';
+import {
+  CLICK_DRAG_THRESHOLD_PX,
+  COLOR_RUBBER_BAND,
+  DOUBLE_CLICK_MS,
+  DOUBLE_CLICK_RADIUS_PX,
+} from './constants';
 import { toVec3 } from './math';
 import type { LinkManager } from './links';
 import type { NodeManager } from './nodes';
@@ -54,6 +64,8 @@ export class InteractionController {
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndc = new THREE.Vector2();
   private pendingClearTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Last sub-threshold click on empty space, for manual double-click detection. */
+  private lastEmptyClick: { time: number; x: number; y: number } | null = null;
   private hoveredLink: LinkId | null = null;
   private rubberBand: THREE.Line | null = null;
   private readonly disposers: Array<() => void> = [];
@@ -75,7 +87,6 @@ export class InteractionController {
     on('pointerleave', () => {
       if (this.state.mode === 'idle') this.setHover(null, null);
     });
-    on('dblclick', (e) => this.onDoubleClick(e));
   }
 
   dispose(): void {
@@ -239,7 +250,7 @@ export class InteractionController {
     switch (state.mode) {
       case 'pending':
         this.deps.controls.enabled = true;
-        this.handleClick(state.source);
+        this.handleClick(state.source, e);
         break;
       case 'move-node': {
         const pos = this.deps.nodes.positionOf(state.characterId);
@@ -267,31 +278,43 @@ export class InteractionController {
     this.updateHover(e);
   }
 
-  private handleClick(source: PendingSource): void {
+  private handleClick(source: PendingSource, e: PointerEvent): void {
     switch (source.kind) {
       case 'card':
       case 'handle':
+        this.lastEmptyClick = null;
         this.deps.selection.set({ kind: 'character', id: source.characterId });
         break;
       case 'link':
+        this.lastEmptyClick = null;
         this.deps.selection.set({ kind: 'link', id: source.linkId });
         break;
-      case 'empty':
-        // Defer so a double-click (create character) can cancel the clear.
+      case 'empty': {
+        const prev = this.lastEmptyClick;
+        const now = performance.now();
+        if (
+          prev &&
+          now - prev.time <= DOUBLE_CLICK_MS &&
+          Math.hypot(e.clientX - prev.x, e.clientY - prev.y) <= DOUBLE_CLICK_RADIUS_PX
+        ) {
+          // Double-click on empty space: create a character instead of clearing
+          // the selection (the first click's deferred clear was cancelled by
+          // this click's pointerdown).
+          this.lastEmptyClick = null;
+          this.updateRayFromEvent(e);
+          const point = this.intersectPlane(this.cameraPlaneThrough(this.deps.controls.target));
+          if (point) this.deps.actions.requestCreateCharacter(toVec3(point));
+          break;
+        }
+        this.lastEmptyClick = { time: now, x: e.clientX, y: e.clientY };
+        // Defer the clear so a second click can turn this into a double-click.
         this.pendingClearTimer = setTimeout(() => {
           this.pendingClearTimer = null;
           this.deps.selection.set({ kind: 'none' });
-        }, DOUBLE_CLICK_GRACE_MS);
+        }, DOUBLE_CLICK_MS);
         break;
+      }
     }
-  }
-
-  private onDoubleClick(e: MouseEvent): void {
-    this.updateRayFromEvent(e);
-    if (this.pickHandle() || this.pickNode() || this.pickLink()) return;
-    this.cancelPendingClear();
-    const point = this.intersectPlane(this.cameraPlaneThrough(this.deps.controls.target));
-    if (point) this.deps.actions.requestCreateCharacter(toVec3(point));
   }
 
   private abortGesture(): void {
