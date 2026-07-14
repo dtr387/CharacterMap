@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CharacterMap — UI dev harness</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #101216;
+      }
+      #root {
+        position: relative;
+        height: 100%;
+      }
+      .dev-note {
+        position: absolute;
+        bottom: 12px;
+        left: 12px;
+        color: #565c66;
+        font: 12px system-ui, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <p class="dev-note">
+      UI dev harness (no 3D scene). Console: <code>cm.model</code>, <code>cm.selection</code>,
+      <code>cm.controller</code>.
+    </p>
+    <script type="module" src="/src/ui/dev/main.tsx"></script>
+  </body>
+</html>
