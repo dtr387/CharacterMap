@@ -1,0 +1,601 @@
+/**
+ * MapDocument — implementation of the CharacterMapModel contract (api.ts).
+ * See specs/001-core-node-graph.md, "Data model" and "Persistence".
+ *
+ * Pure TypeScript: no Three.js, React, or DOM dependencies.
+ */
+
+import {
+  ModelError,
+  STARTER_TYPES,
+  type AddCharacterInput,
+  type AddLinkInput,
+  type CharacterMapModel,
+  type ModelErrorCode,
+  type ModelEvent,
+  type ModelListener,
+  type TypeDisposition,
+} from './api';
+import type {
+  CameraState,
+  Character,
+  CharacterId,
+  LineStyle,
+  Link,
+  LinkId,
+  MapFileV1,
+  RelationType,
+  RelationTypeId,
+  Vec3,
+} from './types';
+
+/** Default view for a fresh map: camera pulled back on +Z, looking at the origin. */
+const DEFAULT_CAMERA: CameraState = {
+  position: { x: 0, y: 0, z: 12 },
+  target: { x: 0, y: 0, z: 0 },
+};
+
+// ---- Cloning helpers (keep internal state unaliased from caller objects) ----
+
+function cloneVec3(v: Vec3): Vec3 {
+  return { x: v.x, y: v.y, z: v.z };
+}
+
+function cloneCamera(c: CameraState): CameraState {
+  return { position: cloneVec3(c.position), target: cloneVec3(c.target) };
+}
+
+function cloneCharacter(c: Character): Character {
+  const copy: Character = {
+    id: c.id,
+    name: c.name,
+    description: c.description,
+    position: cloneVec3(c.position),
+  };
+  if (c.picture !== undefined) copy.picture = c.picture;
+  return copy;
+}
+
+function cloneRelationType(t: RelationType): RelationType {
+  return { ...t };
+}
+
+function cloneLink(l: Link): Link {
+  return { ...l };
+}
+
+// ---- Duplicate rule (api.ts): ordered pairs occupied per relation type -----
+
+function pairKey(typeId: RelationTypeId, sourceId: CharacterId, targetId: CharacterId): string {
+  return `${typeId}\u0000${sourceId}\u0000${targetId}`;
+}
+
+/** Ordered pairs a link occupies for its type: one if directed, both if two-way. */
+function occupiedKeys(
+  typeId: RelationTypeId,
+  sourceId: CharacterId,
+  targetId: CharacterId,
+  directed: boolean,
+): string[] {
+  return directed
+    ? [pairKey(typeId, sourceId, targetId)]
+    : [pairKey(typeId, sourceId, targetId), pairKey(typeId, targetId, sourceId)];
+}
+
+// ---- Shared validation --------------------------------------------------
+
+function requireName(name: string, what: string): string {
+  const trimmed = name.trim();
+  if (trimmed === '') {
+    throw new ModelError('name-required', `A ${what} needs a non-empty name.`);
+  }
+  return trimmed;
+}
+
+function newId(): string {
+  return crypto.randomUUID();
+}
+
+export class MapDocument implements CharacterMapModel {
+  private readonly _characters: Character[];
+  private readonly _relationTypes: RelationType[];
+  private readonly _links: Link[];
+  private _camera: CameraState;
+  private _dirty = false;
+  private readonly listeners = new Set<ModelListener>();
+
+  /**
+   * Prefer the factories: createEmptyMap() and loadMap(). The file, when
+   * given, must already be validated; it is deep-copied, never aliased.
+   */
+  constructor(file?: MapFileV1) {
+    if (file) {
+      this._characters = file.characters.map(cloneCharacter);
+      this._relationTypes = file.relationTypes.map(cloneRelationType);
+      this._links = file.links.map(cloneLink);
+      this._camera = cloneCamera(file.camera);
+    } else {
+      this._characters = [];
+      this._relationTypes = STARTER_TYPES.map(cloneRelationType);
+      this._links = [];
+      this._camera = cloneCamera(DEFAULT_CAMERA);
+    }
+  }
+
+  // ---- Queries ------------------------------------------------------------
+  // Per api.ts: query results are live read-only views of internal state —
+  // never mutated by callers (only `camera` returns a copy; it is small and
+  // the natural thing to feed back into setCamera). All writes go through
+  // the mutation methods below.
+
+  get characters(): readonly Character[] {
+    return this._characters;
+  }
+
+  get relationTypes(): readonly RelationType[] {
+    return this._relationTypes;
+  }
+
+  get links(): readonly Link[] {
+    return this._links;
+  }
+
+  get camera(): CameraState {
+    return cloneCamera(this._camera);
+  }
+
+  get dirty(): boolean {
+    return this._dirty;
+  }
+
+  getCharacter(id: CharacterId): Character | undefined {
+    return this._characters.find((c) => c.id === id);
+  }
+
+  getRelationType(id: RelationTypeId): RelationType | undefined {
+    return this._relationTypes.find((t) => t.id === id);
+  }
+
+  getLink(id: LinkId): Link | undefined {
+    return this._links.find((l) => l.id === id);
+  }
+
+  linksFor(id: CharacterId): readonly Link[] {
+    return this._links.filter((l) => l.sourceId === id || l.targetId === id);
+  }
+
+  linksBetween(a: CharacterId, b: CharacterId): readonly Link[] {
+    return this._links.filter(
+      (l) =>
+        (l.sourceId === a && l.targetId === b) || (l.sourceId === b && l.targetId === a),
+    );
+  }
+
+  checkLink(
+    sourceId: CharacterId,
+    targetId: CharacterId,
+    typeId: RelationTypeId,
+    directed: boolean,
+    ignoreLinkId?: LinkId,
+  ): ModelErrorCode | null {
+    if (!this.getCharacter(sourceId) || !this.getCharacter(targetId)) {
+      return 'missing-character';
+    }
+    if (!this.getRelationType(typeId)) return 'missing-type';
+    if (sourceId === targetId) return 'self-link';
+    const wanted = new Set(occupiedKeys(typeId, sourceId, targetId, directed));
+    for (const link of this._links) {
+      if (link.id === ignoreLinkId || link.typeId !== typeId) continue;
+      for (const key of occupiedKeys(link.typeId, link.sourceId, link.targetId, link.directed)) {
+        if (wanted.has(key)) return 'duplicate-link';
+      }
+    }
+    return null;
+  }
+
+  // ---- Mutations ------------------------------------------------------------
+
+  addCharacter(input: AddCharacterInput): Character {
+    const name = requireName(input.name, 'character');
+    const character: Character = {
+      id: newId(),
+      name,
+      description: input.description ?? '',
+      position: cloneVec3(input.position),
+    };
+    if (input.picture !== undefined) character.picture = input.picture;
+    this._characters.push(character);
+    this.touch({ kind: 'character-added', id: character.id });
+    return cloneCharacter(character);
+  }
+
+  updateCharacter(id: CharacterId, patch: Partial<Omit<Character, 'id'>>): void {
+    const character = this.getCharacter(id);
+    if (!character) {
+      throw new ModelError('missing-character', `No character with id "${id}".`);
+    }
+    // Validate everything before mutating anything.
+    const name = patch.name !== undefined ? requireName(patch.name, 'character') : undefined;
+    if (name !== undefined) character.name = name;
+    if (patch.description !== undefined) character.description = patch.description;
+    if (patch.position !== undefined) character.position = cloneVec3(patch.position);
+    if ('picture' in patch) {
+      if (patch.picture === undefined) delete character.picture;
+      else character.picture = patch.picture;
+    }
+    this.touch({ kind: 'character-updated', id });
+  }
+
+  removeCharacter(id: CharacterId): void {
+    const index = this._characters.findIndex((c) => c.id === id);
+    if (index === -1) {
+      throw new ModelError('missing-character', `No character with id "${id}".`);
+    }
+    // Cascade: a character's links go with it (spec, acceptance criterion 10).
+    const attached = this._links.filter((l) => l.sourceId === id || l.targetId === id);
+    for (const link of attached) {
+      this._links.splice(this._links.indexOf(link), 1);
+      this.touch({ kind: 'link-removed', id: link.id });
+    }
+    this._characters.splice(index, 1);
+    this.touch({ kind: 'character-removed', id });
+  }
+
+  addRelationType(input: Omit<RelationType, 'id'>): RelationType {
+    const name = requireName(input.name, 'relation type');
+    const type: RelationType = {
+      id: newId(),
+      name,
+      color: input.color,
+      lineStyle: input.lineStyle,
+    };
+    this._relationTypes.push(type);
+    this.touch({ kind: 'type-added', id: type.id });
+    return cloneRelationType(type);
+  }
+
+  updateRelationType(id: RelationTypeId, patch: Partial<Omit<RelationType, 'id'>>): void {
+    const type = this.getRelationType(id);
+    if (!type) throw new ModelError('missing-type', `No relation type with id "${id}".`);
+    const name = patch.name !== undefined ? requireName(patch.name, 'relation type') : undefined;
+    if (name !== undefined) type.name = name;
+    if (patch.color !== undefined) type.color = patch.color;
+    if (patch.lineStyle !== undefined) type.lineStyle = patch.lineStyle;
+    this.touch({ kind: 'type-updated', id });
+  }
+
+  removeRelationType(id: RelationTypeId, disposition?: TypeDisposition): void {
+    const index = this._relationTypes.findIndex((t) => t.id === id);
+    if (index === -1) {
+      throw new ModelError('missing-type', `No relation type with id "${id}".`);
+    }
+    const used = this._links.filter((l) => l.typeId === id);
+    if (used.length > 0 && !disposition) {
+      throw new ModelError(
+        'type-in-use',
+        `${used.length} link(s) use this relation type; pass a disposition (cascade or reassign) to remove it.`,
+      );
+    }
+    if (used.length > 0 && disposition?.mode === 'reassign') {
+      const { toTypeId } = disposition;
+      if (toTypeId === id) {
+        throw new ModelError(
+          'missing-type',
+          'Cannot reassign links to the relation type being removed.',
+        );
+      }
+      if (!this.getRelationType(toTypeId)) {
+        throw new ModelError('missing-type', `No relation type with id "${toTypeId}" to reassign to.`);
+      }
+      // Validate every reassignment (against existing links of the target type
+      // AND the other reassigned links) before mutating anything.
+      const occupied = new Set<string>();
+      for (const link of this._links) {
+        if (link.typeId !== toTypeId) continue;
+        for (const key of occupiedKeys(toTypeId, link.sourceId, link.targetId, link.directed)) {
+          occupied.add(key);
+        }
+      }
+      for (const link of used) {
+        for (const key of occupiedKeys(toTypeId, link.sourceId, link.targetId, link.directed)) {
+          if (occupied.has(key)) {
+            throw new ModelError(
+              'duplicate-link',
+              `Reassigning would create a duplicate link between "${link.sourceId}" and "${link.targetId}" for the target type.`,
+            );
+          }
+          occupied.add(key);
+        }
+      }
+      for (const link of used) {
+        link.typeId = toTypeId;
+        this.touch({ kind: 'link-updated', id: link.id });
+      }
+    } else if (used.length > 0) {
+      // cascade
+      for (const link of used) {
+        this._links.splice(this._links.indexOf(link), 1);
+        this.touch({ kind: 'link-removed', id: link.id });
+      }
+    }
+    this._relationTypes.splice(index, 1);
+    this.touch({ kind: 'type-removed', id });
+  }
+
+  addLink(input: AddLinkInput): Link {
+    this.assertLinkAllowed(input.sourceId, input.targetId, input.typeId, input.directed);
+    const link: Link = {
+      id: newId(),
+      sourceId: input.sourceId,
+      targetId: input.targetId,
+      typeId: input.typeId,
+      directed: input.directed,
+      summaryForward: input.summaryForward ?? '',
+      summaryReverse: input.summaryReverse ?? '',
+    };
+    this._links.push(link);
+    this.touch({ kind: 'link-added', id: link.id });
+    return cloneLink(link);
+  }
+
+  updateLink(id: LinkId, patch: Partial<Omit<Link, 'id'>>): void {
+    const link = this.getLink(id);
+    if (!link) throw new ModelError('missing-link', `No link with id "${id}".`);
+    // Merge into a candidate; only defined patch values apply. summaryReverse
+    // is untouched by direction toggles, so it survives one-way round trips.
+    const next = cloneLink(link);
+    if (patch.sourceId !== undefined) next.sourceId = patch.sourceId;
+    if (patch.targetId !== undefined) next.targetId = patch.targetId;
+    if (patch.typeId !== undefined) next.typeId = patch.typeId;
+    if (patch.directed !== undefined) next.directed = patch.directed;
+    if (patch.summaryForward !== undefined) next.summaryForward = patch.summaryForward;
+    if (patch.summaryReverse !== undefined) next.summaryReverse = patch.summaryReverse;
+    this.assertLinkAllowed(next.sourceId, next.targetId, next.typeId, next.directed, id);
+    Object.assign(link, next);
+    this.touch({ kind: 'link-updated', id });
+  }
+
+  removeLink(id: LinkId): void {
+    const index = this._links.findIndex((l) => l.id === id);
+    if (index === -1) throw new ModelError('missing-link', `No link with id "${id}".`);
+    this._links.splice(index, 1);
+    this.touch({ kind: 'link-removed', id });
+  }
+
+  setCamera(state: CameraState): void {
+    this._camera = cloneCamera(state);
+    this.touch({ kind: 'camera-changed' });
+  }
+
+  // ---- Persistence ----------------------------------------------------------
+
+  toFile(): MapFileV1 {
+    return {
+      version: 1,
+      characters: this._characters.map(cloneCharacter),
+      relationTypes: this._relationTypes.map(cloneRelationType),
+      links: this._links.map(cloneLink),
+      camera: cloneCamera(this._camera),
+    };
+  }
+
+  markSaved(): void {
+    this._dirty = false;
+  }
+
+  // ---- Change notification --------------------------------------------------
+
+  subscribe(listener: ModelListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  // ---- Internals ------------------------------------------------------------
+
+  private assertLinkAllowed(
+    sourceId: CharacterId,
+    targetId: CharacterId,
+    typeId: RelationTypeId,
+    directed: boolean,
+    ignoreLinkId?: LinkId,
+  ): void {
+    const code = this.checkLink(sourceId, targetId, typeId, directed, ignoreLinkId);
+    if (code === null) return;
+    switch (code) {
+      case 'missing-character':
+        throw new ModelError(
+          code,
+          `Link endpoints must be existing characters (got "${sourceId}" → "${targetId}").`,
+        );
+      case 'missing-type':
+        throw new ModelError(code, `No relation type with id "${typeId}".`);
+      case 'self-link':
+        throw new ModelError(code, 'A character cannot be linked to itself.');
+      default:
+        throw new ModelError(
+          'duplicate-link',
+          'These characters already have a link of this type in that direction.',
+        );
+    }
+  }
+
+  /** Record a successful mutation: mark dirty, then notify synchronously. */
+  private touch(event: ModelEvent): void {
+    this._dirty = true;
+    for (const listener of [...this.listeners]) listener(event);
+  }
+}
+
+// ---- Factories ---------------------------------------------------------------
+
+/** New map: empty, seeded with STARTER_TYPES, default camera, not dirty. */
+export function createEmptyMap(): MapDocument {
+  return new MapDocument();
+}
+
+/**
+ * Load a save file (parsed JSON of unknown shape). Validates the whole file
+ * before constructing anything, so a bad file never partially loads; throws
+ * ModelError('invalid-file') with a message naming the offending field.
+ * The result is not dirty.
+ */
+export function loadMap(data: unknown): MapDocument {
+  return new MapDocument(validateMapFile(data));
+}
+
+// ---- Save-file validation ------------------------------------------------------
+
+const LINE_STYLES: readonly LineStyle[] = ['solid', 'dashed', 'dotted'];
+
+/** #rgb, #rgba, #rrggbb, or #rrggbbaa (types.ts documents colors as CSS hex). */
+const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+function invalid(message: string): never {
+  throw new ModelError('invalid-file', message);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseString(value: unknown, path: string): string {
+  if (typeof value !== 'string') invalid(`${path} must be a string.`);
+  return value;
+}
+
+function parseName(value: unknown, path: string): string {
+  if (parseString(value, path).trim() === '') {
+    invalid(`${path} must be a non-empty name.`);
+  }
+  return value as string;
+}
+
+function parseId(value: unknown, path: string, seen: Set<string>): string {
+  const id = parseString(value, path);
+  if (id === '') invalid(`${path} must be a non-empty id.`);
+  if (seen.has(id)) invalid(`${path} duplicates id "${id}".`);
+  seen.add(id);
+  return id;
+}
+
+function parseFiniteNumber(value: unknown, path: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    invalid(`${path} must be a finite number.`);
+  }
+  return value;
+}
+
+function parseVec3(value: unknown, path: string): Vec3 {
+  if (!isRecord(value)) invalid(`${path} must be an object with x, y, z.`);
+  return {
+    x: parseFiniteNumber(value.x, `${path}.x`),
+    y: parseFiniteNumber(value.y, `${path}.y`),
+    z: parseFiniteNumber(value.z, `${path}.z`),
+  };
+}
+
+function parseArray(value: unknown, path: string): readonly unknown[] {
+  if (!Array.isArray(value)) invalid(`"${path}" must be an array.`);
+  return value;
+}
+
+function parseCharacter(value: unknown, path: string, ids: Set<string>): Character {
+  if (!isRecord(value)) invalid(`${path} must be an object.`);
+  const character: Character = {
+    id: parseId(value.id, `${path}.id`, ids),
+    name: parseName(value.name, `${path}.name`),
+    description: parseString(value.description, `${path}.description`),
+    position: parseVec3(value.position, `${path}.position`),
+  };
+  if (value.picture !== undefined) {
+    character.picture = parseString(value.picture, `${path}.picture`);
+  }
+  return character;
+}
+
+function parseRelationType(value: unknown, path: string, ids: Set<string>): RelationType {
+  if (!isRecord(value)) invalid(`${path} must be an object.`);
+  const color = parseString(value.color, `${path}.color`);
+  if (!HEX_COLOR.test(color)) invalid(`${path}.color must be a CSS hex color like "#e91e63".`);
+  const lineStyle = parseString(value.lineStyle, `${path}.lineStyle`);
+  if (!(LINE_STYLES as readonly string[]).includes(lineStyle)) {
+    invalid(`${path}.lineStyle must be one of ${LINE_STYLES.join(', ')}.`);
+  }
+  return {
+    id: parseId(value.id, `${path}.id`, ids),
+    name: parseName(value.name, `${path}.name`),
+    color,
+    lineStyle: lineStyle as LineStyle,
+  };
+}
+
+function parseLink(
+  value: unknown,
+  path: string,
+  ids: Set<string>,
+  characterIds: ReadonlySet<string>,
+  typeIds: ReadonlySet<string>,
+  occupied: Set<string>,
+): Link {
+  if (!isRecord(value)) invalid(`${path} must be an object.`);
+  const sourceId = parseString(value.sourceId, `${path}.sourceId`);
+  const targetId = parseString(value.targetId, `${path}.targetId`);
+  const typeId = parseString(value.typeId, `${path}.typeId`);
+  if (!characterIds.has(sourceId)) {
+    invalid(`${path}.sourceId references unknown character "${sourceId}".`);
+  }
+  if (!characterIds.has(targetId)) {
+    invalid(`${path}.targetId references unknown character "${targetId}".`);
+  }
+  if (!typeIds.has(typeId)) invalid(`${path}.typeId references unknown relation type "${typeId}".`);
+  if (sourceId === targetId) invalid(`${path} links character "${sourceId}" to itself.`);
+  if (typeof value.directed !== 'boolean') invalid(`${path}.directed must be a boolean.`);
+  for (const key of occupiedKeys(typeId, sourceId, targetId, value.directed)) {
+    if (occupied.has(key)) {
+      invalid(`${path} duplicates an ordered pair for its relation type (duplicate-link rule).`);
+    }
+    occupied.add(key);
+  }
+  return {
+    id: parseId(value.id, `${path}.id`, ids),
+    sourceId,
+    targetId,
+    typeId,
+    directed: value.directed,
+    summaryForward: parseString(value.summaryForward, `${path}.summaryForward`),
+    summaryReverse: parseString(value.summaryReverse, `${path}.summaryReverse`),
+  };
+}
+
+function validateMapFile(data: unknown): MapFileV1 {
+  if (!isRecord(data)) invalid('Save file must be a JSON object.');
+  if (data.version !== 1) {
+    invalid(`Unsupported save-file version ${JSON.stringify(data.version)} (expected 1).`);
+  }
+
+  const characterIds = new Set<string>();
+  const characters = parseArray(data.characters, 'characters').map((v, i) =>
+    parseCharacter(v, `characters[${i}]`, characterIds),
+  );
+
+  const typeIds = new Set<string>();
+  const relationTypes = parseArray(data.relationTypes, 'relationTypes').map((v, i) =>
+    parseRelationType(v, `relationTypes[${i}]`, typeIds),
+  );
+
+  const linkIds = new Set<string>();
+  const occupied = new Set<string>();
+  const links = parseArray(data.links, 'links').map((v, i) =>
+    parseLink(v, `links[${i}]`, linkIds, characterIds, typeIds, occupied),
+  );
+
+  if (!isRecord(data.camera)) invalid('"camera" must be an object.');
+  const camera: CameraState = {
+    position: parseVec3(data.camera.position, 'camera.position'),
+    target: parseVec3(data.camera.target, 'camera.target'),
+  };
+
+  return { version: 1, characters, relationTypes, links, camera };
+}

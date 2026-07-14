@@ -23,6 +23,7 @@ export type ModelErrorCode =
   | 'name-required'
   | 'missing-character'
   | 'missing-type'
+  | 'missing-link'
   | 'self-link'
   | 'duplicate-link'
   | 'type-in-use'
@@ -80,6 +81,10 @@ export interface AddLinkInput {
  */
 export interface CharacterMapModel {
   // ---- Queries ------------------------------------------------------------
+  // Query results are live read-only views of internal state. Never mutate
+  // them — all writes go through the mutation methods, which validate, set
+  // the dirty flag, and notify listeners. References may be invalidated by
+  // subsequent mutations; re-query after a change event instead of caching.
   readonly characters: readonly Character[];
   readonly relationTypes: readonly RelationType[];
   readonly links: readonly Link[];
