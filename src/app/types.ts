@@ -1,0 +1,67 @@
+/**
+ * Seams between the three layers, owned by the integration layer (src/app +
+ * src/main.tsx). Scene and UI depend on these types and on src/model — never
+ * on each other.
+ */
+
+import type { CharacterId, CharacterMapModel, LinkId, Vec3 } from '../model';
+
+/** View-state selection (not part of the saved document). One side panel: node or link, never both. */
+export type Selection =
+  | { kind: 'none' }
+  | { kind: 'character'; id: CharacterId }
+  | { kind: 'link'; id: LinkId };
+
+export interface SelectionStore {
+  readonly current: Selection;
+  set(selection: Selection): void;
+  /** Returns an unsubscribe function. */
+  subscribe(listener: (selection: Selection) => void): () => void;
+}
+
+/**
+ * Cross-layer flows the scene cannot complete alone. Pure data changes
+ * (moving a node, camera changes) go straight to the model; these two need
+ * UI involvement, so the scene emits them as intents.
+ */
+export interface SceneActions {
+  /** Double-click on empty space: UI prompts for a name, then adds the character. */
+  requestCreateCharacter(position: Vec3): void;
+  /** Handle-drag released on another node: app creates the link with spec defaults and selects it. */
+  requestCreateLink(sourceId: CharacterId, targetId: CharacterId): void;
+}
+
+/**
+ * Contract implemented by src/scene (feat/scene).
+ * Mounts the Three.js canvas into `container`, renders the model, keeps the
+ * scene in sync via model.subscribe, highlights the current selection, and
+ * reports clicks by calling selection.set. Returns a dispose function.
+ */
+export type MountScene = (
+  container: HTMLElement,
+  model: CharacterMapModel,
+  selection: SelectionStore,
+  actions: SceneActions,
+) => () => void;
+
+/** Imperative handle the UI returns so other layers can trigger UI flows. */
+export interface UIController {
+  /**
+   * Open the new-character name prompt for the given position; on confirm
+   * adds the character to the model and selects it, on cancel does nothing
+   * (the node is never created — spec, Interactions).
+   */
+  promptCreateCharacter(position: Vec3): void;
+}
+
+/**
+ * Contract implemented by src/ui (feat/ui).
+ * Mounts the React toolbar + side panel into `container`; the side panel
+ * follows `selection`. Owns New/Open/Save flows including unsaved-changes
+ * warnings. Returns the controller plus a dispose function.
+ */
+export type MountUI = (
+  container: HTMLElement,
+  model: CharacterMapModel,
+  selection: SelectionStore,
+) => { controller: UIController; dispose: () => void };
