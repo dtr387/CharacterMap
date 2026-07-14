@@ -175,7 +175,7 @@ export function createFakeModel(): FakeModel {
     },
     updateLink(lid, patch) {
       const link = links.find((l) => l.id === lid);
-      if (!link) throw new ModelError('invalid-file', `No link ${lid}`);
+      if (!link) throw new ModelError('missing-link', `No link ${lid}`);
       const next = { ...link, ...patch };
       const error = checkLink(next.sourceId, next.targetId, next.typeId, next.directed, lid);
       if (error) throw new ModelError(error, `Link rejected: ${error}`);
@@ -183,6 +183,7 @@ export function createFakeModel(): FakeModel {
       emit({ kind: 'link-updated', id: lid });
     },
     removeLink(lid) {
+      if (!links.some((l) => l.id === lid)) throw new ModelError('missing-link', `No link ${lid}`);
       links = links.filter((l) => l.id !== lid);
       emit({ kind: 'link-removed', id: lid });
     },
