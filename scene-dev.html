@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- DEV-ONLY harness for the scene layer (src/scene/dev/main.ts + fake model).
+     Served by `npm run dev` at /scene-dev.html; not referenced by the
+     production build (vite builds index.html only). -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CharacterMap — scene dev harness</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      #scene {
+        width: 100%;
+        height: 100vh;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="scene"></div>
+    <script type="module" src="/src/scene/dev/main.ts"></script>
+  </body>
+</html>
