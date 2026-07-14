@@ -1,0 +1,178 @@
+/**
+ * Scene layer entry point. Implements the MountScene contract from
+ * src/app/types.ts: mounts a Three.js canvas into the container, renders the
+ * model, stays in sync via model.subscribe, mirrors SelectionStore highlights,
+ * and reports interactions through selection.set / SceneActions.
+ */
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { CameraState, ModelEvent } from '../model';
+import type { MountScene, Selection } from '../app/types';
+import { COLOR_BACKGROUND } from './constants';
+import { InteractionController } from './interactions';
+import { LinkManager } from './links';
+import { toVec3, toVector3 } from './math';
+import { NodeManager } from './nodes';
+
+function camerasEqual(a: CameraState, b: CameraState): boolean {
+  const eps = 1e-6;
+  const eq = (u: { x: number; y: number; z: number }, v: { x: number; y: number; z: number }): boolean =>
+    Math.abs(u.x - v.x) < eps && Math.abs(u.y - v.y) < eps && Math.abs(u.z - v.z) < eps;
+  return eq(a.position, b.position) && eq(a.target, b.target);
+}
+
+export const mountScene: MountScene = (container, model, selection, actions) => {
+  // ---- renderer / scene / camera --------------------------------------------
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(container.clientWidth || 1, container.clientHeight || 1);
+  renderer.domElement.style.display = 'block';
+  container.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(COLOR_BACKGROUND);
+
+  // Subtle ground reference so orbiting and empty space are legible.
+  const grid = new THREE.GridHelper(60, 60, 0x272d38, 0x1c2129);
+  grid.position.y = -4;
+  scene.add(grid);
+
+  const camera = new THREE.PerspectiveCamera(
+    60,
+    (container.clientWidth || 1) / (container.clientHeight || 1),
+    0.1,
+    2000,
+  );
+  const controls = new OrbitControls(camera, renderer.domElement);
+
+  const applyCamera = (state: CameraState): void => {
+    camera.position.copy(toVector3(state.position));
+    controls.target.copy(toVector3(state.target));
+    controls.update();
+  };
+  applyCamera(model.camera);
+
+  // Persist the camera on interaction end only — never per frame — and only
+  // when it actually moved (a swallowed click also fires 'end').
+  const onControlsEnd = (): void => {
+    const next: CameraState = { position: toVec3(camera.position), target: toVec3(controls.target) };
+    if (!camerasEqual(next, model.camera)) model.setCamera(next);
+  };
+  controls.addEventListener('end', onControlsEnd);
+
+  // ---- content --------------------------------------------------------------
+  const nodes = new NodeManager(scene);
+  const links = new LinkManager(scene, model, nodes);
+
+  const buildAll = (): void => {
+    nodes.clear();
+    for (const character of model.characters) nodes.add(character);
+    links.syncAll();
+  };
+  buildAll();
+
+  // ---- selection highlight ----------------------------------------------------
+  const applySelection = (sel: Selection): void => {
+    nodes.setSelected(sel.kind === 'character' ? sel.id : null);
+    links.setSelected(sel.kind === 'link' ? sel.id : null);
+  };
+  applySelection(selection.current);
+  const unsubscribeSelection = selection.subscribe(applySelection);
+
+  // ---- model events -----------------------------------------------------------
+  const onModelEvent = (event: ModelEvent): void => {
+    switch (event.kind) {
+      case 'character-added': {
+        const character = model.getCharacter(event.id);
+        if (character) nodes.add(character);
+        break;
+      }
+      case 'character-updated': {
+        const character = model.getCharacter(event.id);
+        if (character) {
+          nodes.update(character);
+          links.onCharacterMoved(event.id);
+        }
+        break;
+      }
+      case 'character-removed':
+        links.onCharacterRemoved(event.id);
+        nodes.remove(event.id);
+        break;
+      case 'link-added':
+      case 'link-updated':
+        links.onLinkChanged(event.id);
+        break;
+      case 'link-removed':
+        links.onLinkRemoved(event.id);
+        break;
+      case 'type-updated':
+        links.onTypeUpdated(event.id);
+        break;
+      case 'type-added':
+      case 'type-removed':
+        // type-added: nothing rendered yet. type-removed: the model cascades or
+        // reassigns its links, which arrive as their own link events.
+        break;
+      case 'camera-changed':
+        // Fired by our own setCamera persistence; the view already matches.
+        break;
+      case 'document-replaced':
+        buildAll();
+        applyCamera(model.camera);
+        applySelection(selection.current);
+        break;
+    }
+  };
+  const unsubscribeModel = model.subscribe(onModelEvent);
+
+  // ---- interactions -----------------------------------------------------------
+  const interactions = new InteractionController({
+    dom: renderer.domElement,
+    camera,
+    controls,
+    scene,
+    nodes,
+    links,
+    model,
+    selection,
+    actions,
+  });
+
+  // ---- resize -------------------------------------------------------------------
+  const resize = (): void => {
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    if (w === 0 || h === 0) return;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(container);
+  resize();
+
+  // ---- render loop ----------------------------------------------------------------
+  renderer.setAnimationLoop(() => {
+    nodes.billboardAll(camera);
+    renderer.render(scene, camera);
+  });
+
+  // ---- dispose ---------------------------------------------------------------------
+  return () => {
+    renderer.setAnimationLoop(null);
+    resizeObserver.disconnect();
+    unsubscribeModel();
+    unsubscribeSelection();
+    interactions.dispose();
+    controls.removeEventListener('end', onControlsEnd);
+    controls.dispose();
+    nodes.dispose();
+    links.dispose();
+    grid.geometry.dispose();
+    (grid.material as THREE.Material).dispose();
+    renderer.dispose();
+    renderer.domElement.remove();
+  };
+};
