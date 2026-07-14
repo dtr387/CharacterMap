@@ -42,8 +42,7 @@ const selection = createSelectionStore();
  */
 function createLinkWithDefaults(model: CharacterMapModel, sourceId: CharacterId, targetId: CharacterId): void {
   const candidates = [
-    DEFAULT_LINK_TYPE_ID,
-    ...model.relationTypes.map((type) => type.id),
+    ...new Set([DEFAULT_LINK_TYPE_ID, ...model.relationTypes.map((type) => type.id)]),
   ].filter((typeId) => model.getRelationType(typeId) !== undefined);
   for (const typeId of candidates) {
     if (model.checkLink(sourceId, targetId, typeId, false) !== null) continue;
