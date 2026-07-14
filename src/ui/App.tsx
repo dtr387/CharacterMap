@@ -9,6 +9,20 @@ import { NamePromptModal } from './NamePromptModal';
 import { RelationTypesModal } from './RelationTypesModal';
 import { describeError } from './errors';
 
+/**
+ * Toolbar "Add character" spawns at the orbit target, nudged sideways while a
+ * character already sits (nearly) there (spec, Interactions).
+ */
+function vacantSpawnPosition(model: CharacterMapModel): Vec3 {
+  const occupied = (p: Vec3): boolean =>
+    model.characters.some(
+      (c) => Math.hypot(c.position.x - p.x, c.position.y - p.y, c.position.z - p.z) < 0.5,
+    );
+  const position = { ...model.camera.target };
+  while (occupied(position)) position.x += 1.5;
+  return position;
+}
+
 export function App(props: {
   model: CharacterMapModel;
   selection: SelectionStore;
@@ -43,7 +57,7 @@ export function App(props: {
         selection={selection}
         host={host}
         onError={setBanner}
-        onAddCharacter={() => promptStore.set({ ...model.camera.target })}
+        onAddCharacter={() => promptStore.set(vacantSpawnPosition(model))}
         onOpenTypes={() => setTypesOpen(true)}
       />
       {banner && (
