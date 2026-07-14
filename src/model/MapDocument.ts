@@ -123,6 +123,10 @@ export class MapDocument implements CharacterMapModel {
   }
 
   // ---- Queries ------------------------------------------------------------
+  // Per api.ts: query results are live read-only views of internal state —
+  // never mutated by callers (only `camera` returns a copy; it is small and
+  // the natural thing to feed back into setCamera). All writes go through
+  // the mutation methods below.
 
   get characters(): readonly Character[] {
     return this._characters;
@@ -336,7 +340,7 @@ export class MapDocument implements CharacterMapModel {
 
   updateLink(id: LinkId, patch: Partial<Omit<Link, 'id'>>): void {
     const link = this.getLink(id);
-    if (!link) throw new Error(`No link with id "${id}".`);
+    if (!link) throw new ModelError('missing-link', `No link with id "${id}".`);
     // Merge into a candidate; only defined patch values apply. summaryReverse
     // is untouched by direction toggles, so it survives one-way round trips.
     const next = cloneLink(link);
@@ -353,7 +357,7 @@ export class MapDocument implements CharacterMapModel {
 
   removeLink(id: LinkId): void {
     const index = this._links.findIndex((l) => l.id === id);
-    if (index === -1) throw new Error(`No link with id "${id}".`);
+    if (index === -1) throw new ModelError('missing-link', `No link with id "${id}".`);
     this._links.splice(index, 1);
     this.touch({ kind: 'link-removed', id });
   }

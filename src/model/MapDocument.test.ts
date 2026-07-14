@@ -454,10 +454,10 @@ describe('link editing', () => {
     expect(doc.getLink(link.id)).toMatchObject({ sourceId: b, targetId: a, directed: true });
   });
 
-  it('updateLink and removeLink throw on unknown ids', () => {
+  it('updateLink and removeLink throw missing-link on unknown ids', () => {
     const doc = createEmptyMap();
-    expect(() => doc.updateLink('nope', { directed: true })).toThrow(/link/i);
-    expect(() => doc.removeLink('nope')).toThrow(/link/i);
+    expectRejectedUnchanged(doc, () => doc.updateLink('nope', { directed: true }), 'missing-link');
+    expectRejectedUnchanged(doc, () => doc.removeLink('nope'), 'missing-link');
   });
 
   it('removeLink removes exactly that link', () => {
