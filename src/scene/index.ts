@@ -15,6 +15,7 @@ import {
   FOCUS_DISTANCE_MIN,
   FOCUS_FLIGHT_MS,
 } from './constants';
+import { MoveGizmo } from './gizmo';
 import { InteractionController } from './interactions';
 import { LinkManager } from './links';
 import { easeInOutCubic, toVec3, toVector3 } from './math';
@@ -137,10 +138,27 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
   };
   buildAll();
 
+  // ---- movement gizmo (spec 003) ---------------------------------------------
+  const gizmo = new MoveGizmo({
+    camera,
+    dom: renderer.domElement,
+    scene,
+    nodes,
+    links,
+    model,
+    onDraggingChanged: (dragging) => {
+      // Suppress orbit for the whole gizmo drag; on release only re-enable if
+      // no InteractionController gesture owns the pointer (it manages its own
+      // re-enable, and orbit must never come back mid-node-drag).
+      controls.enabled = dragging ? false : !interactions.gestureActive;
+    },
+  });
+
   // ---- selection highlight ----------------------------------------------------
   const applySelection = (sel: Selection): void => {
     nodes.setSelected(sel.kind === 'character' ? sel.id : null);
     links.setSelected(sel.kind === 'link' ? sel.id : null);
+    gizmo.setTarget(sel.kind === 'character' ? sel.id : null);
   };
   applySelection(selection.current);
   const unsubscribeSelection = selection.subscribe(applySelection);
@@ -164,6 +182,7 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
       case 'character-removed':
         links.onCharacterRemoved(event.id);
         nodes.remove(event.id);
+        gizmo.refresh(); // detach if the gizmo's character was deleted
         break;
       case 'link-added':
       case 'link-updated':
@@ -187,6 +206,8 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
         cancelFlight(); // the flight's destination belongs to the old document
         buildAll();
         applyCamera(model.camera);
+        // applySelection re-resolves the gizmo target against the rebuilt
+        // nodes (detaching if the selected character no longer exists).
         applySelection(selection.current);
         break;
     }
@@ -204,6 +225,7 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
     model,
     selection,
     actions,
+    isGizmoActive: () => gizmo.active,
   });
 
   // ---- resize -------------------------------------------------------------------
@@ -234,6 +256,7 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
     unsubscribeModel();
     unsubscribeSelection();
     interactions.dispose();
+    gizmo.dispose();
     renderer.domElement.removeEventListener('pointerdown', cancelFlight, { capture: true });
     controls.removeEventListener('start', cancelFlight);
     controls.removeEventListener('end', persistCameraIfMoved);

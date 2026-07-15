@@ -1,40 +1,39 @@
 /**
  * NodeManager — one camera-facing billboard group per character (a "star"):
- *   group (billboarded; scaled by starSize so card, glow, handle, and hit
- *   targets all scale together — spec 002)
+ *   group (billboarded; scaled by starSize so card, glow, and hit targets all
+ *   scale together — spec 002)
  *   ├─ glow halo sprite (additive radial gradient, tinted by the effective
  *   │  glow color; never a raycast target)
  *   ├─ card mesh (plane, canvas texture: picture/avatar + name + state border)
- *   ├─ handle ring (visible while the node is hovered)
- *   └─ handle hit disc (never rendered; generous raycast target for the ring)
+ *   └─ border frame (never rendered; frame-shaped raycast target straddling
+ *      the card edge — drags starting there draw links, spec 003)
  */
 
 import * as THREE from 'three';
 import { effectiveGlowColor, type Character, type CharacterId } from '../model';
 import { drawCard, type CardState } from './cardTexture';
 import {
+  BORDER_MIN_WORLD_THICKNESS,
+  BORDER_ZONE_IN,
+  BORDER_ZONE_OUT,
   CARD_HEIGHT,
   CARD_TEX_H,
   CARD_TEX_W,
   CARD_WIDTH,
-  COLOR_HANDLE,
   GLOW_BASE_SIZE,
   GLOW_OPACITY,
-  HANDLE_HIT_RADIUS,
-  HANDLE_OFFSET_X,
-  HANDLE_RING_INNER,
-  HANDLE_RING_OUTER,
 } from './constants';
 import { toVector3 } from './math';
 
-export type NodePickKind = 'card' | 'handle';
+export type NodePickKind = 'card' | 'border';
 
 interface NodeView {
   group: THREE.Group;
   card: THREE.Mesh;
   glow: THREE.Sprite;
-  handleRing: THREE.Mesh;
-  handleHit: THREE.Mesh;
+  borderHit: THREE.Mesh;
+  /** Local thickness multiplier the current borderHit geometry was built with. */
+  borderScale: number;
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   texture: THREE.CanvasTexture;
@@ -46,6 +45,33 @@ interface NodeView {
   pictureKey: string | undefined;
   state: CardState;
   disposed: boolean;
+}
+
+/**
+ * Frame-shaped geometry straddling the card edge: outer rect extends
+ * `BORDER_ZONE_OUT * k` beyond the card, the hole is inset `BORDER_ZONE_IN * k`
+ * inside it. `k` (≥ 1) thickens the frame for small stars so the world-space
+ * zone never drops below BORDER_MIN_WORLD_THICKNESS (spec 003 AC1).
+ */
+function makeBorderGeometry(k: number): THREE.ShapeGeometry {
+  const ow = CARD_WIDTH / 2 + BORDER_ZONE_OUT * k;
+  const oh = CARD_HEIGHT / 2 + BORDER_ZONE_OUT * k;
+  const iw = Math.max(0.05, CARD_WIDTH / 2 - BORDER_ZONE_IN * k);
+  const ih = Math.max(0.05, CARD_HEIGHT / 2 - BORDER_ZONE_IN * k);
+  const outer = new THREE.Shape();
+  outer.moveTo(-ow, -oh);
+  outer.lineTo(ow, -oh);
+  outer.lineTo(ow, oh);
+  outer.lineTo(-ow, oh);
+  outer.closePath();
+  const hole = new THREE.Path();
+  hole.moveTo(-iw, -ih);
+  hole.lineTo(iw, -ih);
+  hole.lineTo(iw, ih);
+  hole.lineTo(-iw, ih);
+  hole.closePath();
+  outer.holes.push(hole);
+  return new THREE.ShapeGeometry(outer);
 }
 
 /** Radial white gradient shared by every glow sprite; tinted via material color. */
@@ -98,27 +124,13 @@ export class NodeManager {
     );
     card.userData = { kind: 'card' satisfies NodePickKind, characterId: character.id };
 
-    const handleRing = new THREE.Mesh(
-      new THREE.RingGeometry(HANDLE_RING_INNER, HANDLE_RING_OUTER, 32),
-      new THREE.MeshBasicMaterial({
-        color: COLOR_HANDLE,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.95,
-        depthTest: false,
-      }),
-    );
-    handleRing.position.set(HANDLE_OFFSET_X, 0, 0.03);
-    handleRing.renderOrder = 10;
-    handleRing.visible = false;
-
-    const handleHit = new THREE.Mesh(
-      new THREE.CircleGeometry(HANDLE_HIT_RADIUS, 16),
-      new THREE.MeshBasicMaterial(),
-    );
-    handleHit.position.copy(handleRing.position);
-    handleHit.visible = false; // never rendered; raycast via explicit list only
-    handleHit.userData = { kind: 'handle' satisfies NodePickKind, characterId: character.id };
+    // Border link zone (spec 003): invisible frame around the card edge,
+    // raycast via explicit list only. Slightly in front of the card plane so
+    // it wins the pick where the frame overlaps the card interior.
+    const borderHit = new THREE.Mesh(makeBorderGeometry(1), new THREE.MeshBasicMaterial());
+    borderHit.position.set(0, 0, 0.02);
+    borderHit.visible = false; // never rendered
+    borderHit.userData = { kind: 'border' satisfies NodePickKind, characterId: character.id };
 
     // Glow halo: additive sprite behind the card. Not in any raycast target
     // list (picking uses explicit lists), so it never intercepts clicks.
@@ -137,15 +149,15 @@ export class NodeManager {
 
     const group = new THREE.Group();
     group.position.copy(toVector3(character.position));
-    group.add(glow, card, handleRing, handleHit);
+    group.add(glow, card, borderHit);
     this.parent.add(group);
 
     const view: NodeView = {
       group,
       card,
       glow,
-      handleRing,
-      handleHit,
+      borderHit,
+      borderScale: 1,
       canvas,
       ctx,
       texture,
@@ -182,9 +194,19 @@ export class NodeManager {
     view.glowColor = effectiveGlowColor(character);
     (view.glow.material as THREE.SpriteMaterial).color.set(view.glowColor);
     // Local sprite scale carries glowSize; the group scale carries starSize,
-    // so card, glow, handle ring, and both hit targets all scale together.
+    // so card, glow, and the border hit frame all scale together.
     view.glow.scale.setScalar(GLOW_BASE_SIZE * (character.glowSize ?? 1));
-    view.group.scale.setScalar(character.starSize ?? 1);
+    const starSize = character.starSize ?? 1;
+    view.group.scale.setScalar(starSize);
+    // Keep the border zone's world thickness above the floor: at small
+    // starSize the local frame is rebuilt proportionally thicker (spec 003).
+    const baseTotal = BORDER_ZONE_OUT + BORDER_ZONE_IN;
+    const k = Math.max(1, BORDER_MIN_WORLD_THICKNESS / (baseTotal * starSize));
+    if (Math.abs(k - view.borderScale) > 1e-3) {
+      view.borderScale = k;
+      view.borderHit.geometry.dispose();
+      view.borderHit.geometry = makeBorderGeometry(k);
+    }
   }
 
   remove(id: CharacterId): void {
@@ -195,10 +217,8 @@ export class NodeManager {
     (view.glow.material as THREE.Material).dispose(); // shared texture stays
     view.card.geometry.dispose();
     (view.card.material as THREE.Material).dispose();
-    view.handleRing.geometry.dispose();
-    (view.handleRing.material as THREE.Material).dispose();
-    view.handleHit.geometry.dispose();
-    (view.handleHit.material as THREE.Material).dispose();
+    view.borderHit.geometry.dispose();
+    (view.borderHit.material as THREE.Material).dispose();
     view.texture.dispose();
     this.views.delete(id);
     if (this.hoveredId === id) this.hoveredId = null;
@@ -233,9 +253,14 @@ export class NodeManager {
     return [...this.views.values()].map((v) => v.card);
   }
 
-  /** Raycast target for the hovered node's link handle (null when none). */
-  handleHitMesh(id: CharacterId): THREE.Mesh | null {
-    return this.views.get(id)?.handleHit ?? null;
+  /** Invisible border-frame raycast targets, one per node (spec 003). */
+  borderMeshes(): THREE.Mesh[] {
+    return [...this.views.values()].map((v) => v.borderHit);
+  }
+
+  /** The star's scene-graph root (for the movement gizmo to attach to). */
+  groupOf(id: CharacterId): THREE.Group | null {
+    return this.views.get(id)?.group ?? null;
   }
 
   setHovered(id: CharacterId | null): void {
@@ -292,7 +317,6 @@ export class NodeManager {
       return;
     }
     view.state = next;
-    view.handleRing.visible = next.hovered;
     this.redraw(view);
   }
 
