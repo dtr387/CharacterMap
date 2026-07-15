@@ -80,6 +80,10 @@ function boot(file: MapFile | MapFileV1 | null, seed = false): void {
       // Deferred so we never unmount the React root from inside its own event.
       setTimeout(() => boot(next), 0);
     },
+    focusCharacter(id) {
+      // No scene in this harness; the real app forwards to the SceneController.
+      console.log('[ui-dev] focusCharacter', id);
+    },
   };
   const mounted = mountUI(container, model, selection, host);
   dispose = mounted.dispose;

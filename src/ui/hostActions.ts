@@ -10,7 +10,7 @@
  * console.warns is used so the UI stays mountable against the bare contract.
  */
 
-import type { MapFile, MapFileV1 } from '../model';
+import type { CharacterId, MapFile, MapFileV1 } from '../model';
 
 export interface UIHostActions {
   /**
@@ -21,6 +21,14 @@ export interface UIHostActions {
    * touching the current map; the UI catches and shows the error inline.
    */
   replaceDocument(file: MapFile | MapFileV1 | null): void;
+  /**
+   * Ask the scene to fly the camera to center this character (spec 003,
+   * "Character search & focus"). The app layer forwards this to the
+   * SceneController (src/app/types.ts); the UI calls it after selecting a
+   * search result so the editor opens while the camera flies over. Must be
+   * a safe no-op for unknown ids.
+   */
+  focusCharacter(id: CharacterId): void;
 }
 
 export const stubHostActions: UIHostActions = {
@@ -29,6 +37,13 @@ export const stubHostActions: UIHostActions = {
       '[CharacterMap UI] replaceDocument called, but no UIHostActions were wired at mountUI. ' +
         'The app integration layer must pass a UIHostActions implementation.',
       file,
+    );
+  },
+  focusCharacter(id) {
+    console.warn(
+      '[CharacterMap UI] focusCharacter called, but no UIHostActions were wired at mountUI. ' +
+        'The app integration layer must pass a UIHostActions implementation.',
+      id,
     );
   },
 };

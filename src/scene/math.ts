@@ -13,6 +13,15 @@ export function toVec3(v: THREE.Vector3): Vec3 {
   return { x: v.x, y: v.y, z: v.z };
 }
 
+/**
+ * Symmetric cubic ease-in-out for camera flights (spec 003, search & focus).
+ * Input is clamped to [0, 1]; returns 0 at 0, 1 at 1, gentle at both ends.
+ */
+export function easeInOutCubic(t: number): number {
+  const k = Math.min(1, Math.max(0, t));
+  return k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+}
+
 /** Canonical unordered-pair key for two character ids. */
 export function pairKey(a: string, b: string): string {
   return a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;

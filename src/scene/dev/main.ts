@@ -99,7 +99,7 @@ const actions: SceneActions = {
 
 const container = document.getElementById('scene');
 if (!container) throw new Error('missing #scene container');
-const dispose = mountScene(container, model, selection, actions);
+const { controller, dispose } = mountScene(container, model, selection, actions);
 
 // ---- dev keyboard helpers (harness only, not scene behavior) ---------------------
 const LOVE_COLORS = ['#e91e63', '#00e5ff', '#ffee58'];
@@ -166,6 +166,9 @@ window.addEventListener('keydown', (e) => {
         if (link) model.updateLink(sel.id, { directed: !link.directed });
       }
       break;
+    case 'z': // fly-focus the selected character → tests SceneController (spec 003)
+      if (sel.kind === 'character') controller.focusCharacter(sel.id);
+      break;
     case 'r': // replace whole document → tests document-replaced
       model.devReplaceDocument({
         characters: [
@@ -195,16 +198,19 @@ console.log(
   'font-weight:bold',
   '\nkeys: c = recolor Love, s = restyle Love, x = delete selection, n = rename selection, f = flip link, r = replace document',
   '\nspec 002 (selected character): g = cycle glow color, u = auto glow, [ ] = glow size, - = = star size',
-  '\nwindow.__model / __selection / __dispose available for console poking',
+  '\nspec 003: z = fly-focus the selected character',
+  '\nwindow.__model / __selection / __controller / __dispose available for console poking',
 );
 
 declare global {
   interface Window {
     __model: typeof model;
     __selection: SelectionStore;
+    __controller: typeof controller;
     __dispose: () => void;
   }
 }
 window.__model = model;
 window.__selection = selection;
+window.__controller = controller;
 window.__dispose = dispose;

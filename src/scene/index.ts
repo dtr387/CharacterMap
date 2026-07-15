@@ -8,11 +8,16 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { CameraState, ModelEvent } from '../model';
-import type { MountScene, Selection } from '../app/types';
-import { COLOR_BACKGROUND } from './constants';
+import type { MountScene, SceneController, Selection } from '../app/types';
+import {
+  COLOR_BACKGROUND,
+  FOCUS_DISTANCE_MAX,
+  FOCUS_DISTANCE_MIN,
+  FOCUS_FLIGHT_MS,
+} from './constants';
 import { InteractionController } from './interactions';
 import { LinkManager } from './links';
-import { toVec3, toVector3 } from './math';
+import { easeInOutCubic, toVec3, toVector3 } from './math';
 import { NodeManager } from './nodes';
 import { createStarfield } from './starfield';
 
@@ -55,12 +60,71 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
   applyCamera(model.camera);
 
   // Persist the camera on interaction end only — never per frame — and only
-  // when it actually moved (a swallowed click also fires 'end').
-  const onControlsEnd = (): void => {
+  // when it actually moved (a swallowed click also fires 'end'). Focus
+  // flights reuse the same guard when they finish.
+  const persistCameraIfMoved = (): void => {
     const next: CameraState = { position: toVec3(camera.position), target: toVec3(controls.target) };
     if (!camerasEqual(next, model.camera)) model.setCamera(next);
   };
-  controls.addEventListener('end', onControlsEnd);
+  controls.addEventListener('end', persistCameraIfMoved);
+
+  // ---- focus flight (spec 003, search & focus) --------------------------------
+  // Camera position + orbit target fly together over FOCUS_FLIGHT_MS with a
+  // cubic ease-in-out, stepped inside the render loop (no per-frame model
+  // writes). Any user gesture on the canvas or the controls cancels it; the
+  // camera simply stays where the flight left it and OrbitControls' own
+  // 'end' event persists whatever the user does next.
+  interface Flight {
+    fromPosition: THREE.Vector3;
+    fromTarget: THREE.Vector3;
+    toPosition: THREE.Vector3;
+    toTarget: THREE.Vector3;
+    startedAt: number;
+  }
+  let flight: Flight | null = null;
+
+  const cancelFlight = (): void => {
+    flight = null;
+  };
+  // OrbitControls 'start' covers wheel zoom; capture-phase pointerdown covers
+  // every drag (including node drags, which disable the controls before
+  // OrbitControls sees the event — see InteractionController).
+  controls.addEventListener('start', cancelFlight);
+  renderer.domElement.addEventListener('pointerdown', cancelFlight, { capture: true });
+
+  const stepFlight = (): void => {
+    if (!flight) return;
+    const t = (performance.now() - flight.startedAt) / FOCUS_FLIGHT_MS;
+    const eased = easeInOutCubic(t);
+    camera.position.lerpVectors(flight.fromPosition, flight.toPosition, eased);
+    controls.target.lerpVectors(flight.fromTarget, flight.toTarget, eased);
+    controls.update();
+    if (t >= 1) {
+      flight = null;
+      persistCameraIfMoved(); // once, on arrival — never per frame
+    }
+  };
+
+  const controller: SceneController = {
+    focusCharacter(id) {
+      const character = model.getCharacter(id);
+      if (!character) return; // unknown id: safe no-op
+      const toTarget = toVector3(character.position);
+      // Keep the current view direction; clamp the current distance into a
+      // comfortable reading range.
+      const offset = camera.position.clone().sub(controls.target);
+      if (offset.lengthSq() < 1e-9) offset.set(0, 0, 1); // degenerate view: fall back to +Z
+      const distance = THREE.MathUtils.clamp(offset.length(), FOCUS_DISTANCE_MIN, FOCUS_DISTANCE_MAX);
+      const toPosition = toTarget.clone().add(offset.normalize().multiplyScalar(distance));
+      flight = {
+        fromPosition: camera.position.clone(),
+        fromTarget: controls.target.clone(),
+        toPosition,
+        toTarget,
+        startedAt: performance.now(),
+      };
+    },
+  };
 
   // ---- content --------------------------------------------------------------
   const nodes = new NodeManager(scene);
@@ -120,6 +184,7 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
         // Fired by our own setCamera persistence; the view already matches.
         break;
       case 'document-replaced':
+        cancelFlight(); // the flight's destination belongs to the old document
         buildAll();
         applyCamera(model.camera);
         applySelection(selection.current);
@@ -156,18 +221,22 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
 
   // ---- render loop ----------------------------------------------------------------
   renderer.setAnimationLoop(() => {
+    stepFlight();
     nodes.billboardAll(camera);
     renderer.render(scene, camera);
   });
 
   // ---- dispose ---------------------------------------------------------------------
-  return () => {
+  const dispose = (): void => {
+    cancelFlight();
     renderer.setAnimationLoop(null);
     resizeObserver.disconnect();
     unsubscribeModel();
     unsubscribeSelection();
     interactions.dispose();
-    controls.removeEventListener('end', onControlsEnd);
+    renderer.domElement.removeEventListener('pointerdown', cancelFlight, { capture: true });
+    controls.removeEventListener('start', cancelFlight);
+    controls.removeEventListener('end', persistCameraIfMoved);
     controls.dispose();
     nodes.dispose();
     links.dispose();
@@ -176,4 +245,6 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
     renderer.dispose();
     renderer.domElement.remove();
   };
+
+  return { controller, dispose };
 };
