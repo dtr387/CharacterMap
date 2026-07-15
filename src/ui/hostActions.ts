@@ -10,7 +10,7 @@
  * console.warns is used so the UI stays mountable against the bare contract.
  */
 
-import type { MapFileV1 } from '../model';
+import type { MapFile, MapFileV1 } from '../model';
 
 export interface UIHostActions {
   /**
@@ -20,7 +20,7 @@ export interface UIHostActions {
    * Should throw (e.g. ModelError 'invalid-file') on invalid input *without*
    * touching the current map; the UI catches and shows the error inline.
    */
-  replaceDocument(file: MapFileV1 | null): void;
+  replaceDocument(file: MapFile | MapFileV1 | null): void;
 }
 
 export const stubHostActions: UIHostActions = {

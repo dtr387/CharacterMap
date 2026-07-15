@@ -60,6 +60,11 @@ const cara = model.addCharacter({ name: 'Cara', position: { x: 4, y: -1, z: 1 } 
 const dana = model.addCharacter({ name: 'Dana Delacroix-Winterbottom', position: { x: 0, y: -2, z: 4 } });
 model.addCharacter({ name: 'Evan', position: { x: -2, y: 0, z: -5 } });
 
+// Spec-002 seeds: one explicit glow override, one big star, one small star.
+model.updateCharacter(bob.id, { glowColor: '#00e5ff' });
+model.updateCharacter(cara.id, { starSize: 2.0, glowSize: 1.6 });
+model.updateCharacter(dana.id, { starSize: 0.5 });
+
 // Multi-link pair: three arcs between Alice and Bob (directed both ways + two-way).
 model.addLink({ sourceId: alice.id, targetId: bob.id, typeId: 'rt-love', directed: true });
 model.addLink({ sourceId: bob.id, targetId: alice.id, typeId: 'rt-rival', directed: true });
@@ -98,12 +103,46 @@ const dispose = mountScene(container, model, selection, actions);
 
 // ---- dev keyboard helpers (harness only, not scene behavior) ---------------------
 const LOVE_COLORS = ['#e91e63', '#00e5ff', '#ffee58'];
+const GLOW_COLORS = ['#ff5252', '#40c4ff', '#b2ff59', '#ffd740'];
 const STYLES = ['solid', 'dashed', 'dotted'] as const;
 let loveColor = 0;
 let loveStyle = 0;
+let glowColor = 0;
+
+/** Clamped glow/star size nudges for the selected character. */
+function nudgeSize(id: string, key: 'glowSize' | 'starSize', delta: number): void {
+  const character = model.getCharacter(id);
+  if (!character) return;
+  const [min, max] = key === 'glowSize' ? [0.25, 3] : [0.5, 2.5];
+  const next = Math.min(max, Math.max(min, (character[key] ?? 1) + delta));
+  model.updateCharacter(id, { [key]: next });
+  console.log(`[dev] ${key} →`, next);
+}
+
 window.addEventListener('keydown', (e) => {
   const sel = selection.current;
   switch (e.key) {
+    case 'g': // cycle explicit glow color on selected character (spec 002)
+      if (sel.kind === 'character') {
+        glowColor = (glowColor + 1) % GLOW_COLORS.length;
+        model.updateCharacter(sel.id, { glowColor: GLOW_COLORS[glowColor] ?? '#ff5252' });
+      }
+      break;
+    case 'u': // clear glow override → back to automatic hue
+      if (sel.kind === 'character') model.updateCharacter(sel.id, { glowColor: undefined });
+      break;
+    case '[':
+      if (sel.kind === 'character') nudgeSize(sel.id, 'glowSize', -0.25);
+      break;
+    case ']':
+      if (sel.kind === 'character') nudgeSize(sel.id, 'glowSize', +0.25);
+      break;
+    case '-':
+      if (sel.kind === 'character') nudgeSize(sel.id, 'starSize', -0.25);
+      break;
+    case '=':
+      if (sel.kind === 'character') nudgeSize(sel.id, 'starSize', +0.25);
+      break;
     case 'c': // recolor Love → tests type-updated restyle
       loveColor = (loveColor + 1) % LOVE_COLORS.length;
       model.updateRelationType('rt-love', { color: LOVE_COLORS[loveColor] ?? '#e91e63' });
@@ -155,6 +194,7 @@ console.log(
   '%cCharacterMap scene dev harness',
   'font-weight:bold',
   '\nkeys: c = recolor Love, s = restyle Love, x = delete selection, n = rename selection, f = flip link, r = replace document',
+  '\nspec 002 (selected character): g = cycle glow color, u = auto glow, [ ] = glow size, - = = star size',
   '\nwindow.__model / __selection / __dispose available for console poking',
 );
 

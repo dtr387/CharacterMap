@@ -22,18 +22,6 @@ export interface CardState {
 const PICTURE_H = 256; // square picture area on a 256×320 canvas
 const CORNER_RADIUS = 22;
 
-function hashString(s: string): number {
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
-  return h >>> 0;
-}
-
-/** Deterministic avatar background color per character id. */
-export function avatarColor(id: string): string {
-  const hue = hashString(id) % 360;
-  return `hsl(${hue}, 42%, 38%)`;
-}
-
 function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   const first = words[0]?.[0] ?? '?';
@@ -85,11 +73,13 @@ function drawCover(
 /**
  * Redraws the full card into the canvas 2D context (assumed CARD_TEX_W×CARD_TEX_H).
  * `image` is the character's picture if loaded, otherwise a default avatar is
- * generated from the character id and name.
+ * generated from the name initials over `glowColor` — the character's
+ * effective glow color (model helper, effectiveGlowColor), so star and avatar
+ * read as one identity (spec 002, AC6).
  */
 export function drawCard(
   ctx: CanvasRenderingContext2D,
-  characterId: string,
+  glowColor: string,
   name: string,
   image: HTMLImageElement | null,
   state: CardState,
@@ -109,7 +99,11 @@ export function drawCard(
     ctx.fillRect(0, 0, w, PICTURE_H);
     drawCover(ctx, image, 0, 0, w, PICTURE_H);
   } else {
-    ctx.fillStyle = avatarColor(characterId);
+    ctx.fillStyle = glowColor;
+    ctx.fillRect(0, 0, w, PICTURE_H);
+    // Slight darkening scrim keeps the white silhouette/initials legible on
+    // bright glow hues without shifting the tint.
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
     ctx.fillRect(0, 0, w, PICTURE_H);
     // Simple silhouette: head + shoulders.
     ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';

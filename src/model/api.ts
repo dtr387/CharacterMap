@@ -12,7 +12,7 @@ import type {
   CharacterId,
   Link,
   LinkId,
-  MapFileV1,
+  MapFile,
   RelationType,
   RelationTypeId,
   Vec3,
@@ -134,8 +134,8 @@ export interface CharacterMapModel {
   setCamera(state: CameraState): void;
 
   // ---- Persistence ----------------------------------------------------------
-  /** Serializable snapshot of the whole document. */
-  toFile(): MapFileV1;
+  /** Serializable snapshot of the whole document (current save-file version). */
+  toFile(): MapFile;
   /** Clears the dirty flag after a successful save. */
   markSaved(): void;
 

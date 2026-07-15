@@ -224,6 +224,51 @@
   border: 1px solid var(--cm-border);
 }
 
+/* ---- Star (glow + size, spec 002) ---- */
+
+.cm-star-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cm-star-row .cm-star-slider {
+  flex: 1;
+}
+
+.cm-star-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cm-star-slider > span {
+  color: var(--cm-muted);
+  font-size: 12px;
+}
+
+.cm-star-slider input[type='range'] {
+  width: 100%;
+  accent-color: var(--cm-accent);
+}
+
+.cm-glow-badge {
+  display: inline-block;
+  font-size: 11px;
+  border-radius: 4px;
+  padding: 1px 6px;
+  background: var(--cm-accent);
+  color: #fff;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.cm-glow-badge-auto {
+  background: var(--cm-bg-raised);
+  color: var(--cm-muted);
+  border: 1px solid var(--cm-border);
+}
+
 /* ---- Relations list ---- */
 
 .cm-relations {

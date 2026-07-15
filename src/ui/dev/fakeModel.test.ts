@@ -124,6 +124,31 @@ describe('createFakeModel', () => {
     expect(model.links).toHaveLength(1); // only the friend link remains
   });
 
+  it('accepts and round-trips the spec-002 star fields as version 2', () => {
+    const model = createFakeModel();
+    const c = model.addCharacter({ name: 'Nova', position: pos });
+    model.updateCharacter(c.id, { glowColor: '#66ccff', glowSize: 2.4, starSize: 1.9 });
+    expect(model.getCharacter(c.id)).toMatchObject({
+      glowColor: '#66ccff',
+      glowSize: 2.4,
+      starSize: 1.9,
+    });
+    const file = model.toFile();
+    expect(file.version).toBe(2);
+    const reloaded = createFakeModel(file);
+    expect(reloaded.getCharacter(c.id)).toMatchObject({
+      glowColor: '#66ccff',
+      glowSize: 2.4,
+      starSize: 1.9,
+    });
+    // An explicit undefined clears each override, like MapDocument.
+    model.updateCharacter(c.id, { glowColor: undefined, glowSize: undefined, starSize: undefined });
+    const after = model.getCharacter(c.id)!;
+    expect('glowColor' in after).toBe(false);
+    expect('glowSize' in after).toBe(false);
+    expect('starSize' in after).toBe(false);
+  });
+
   it('round-trips through toFile and tracks dirty/markSaved', () => {
     const { model, a, b } = withPair();
     model.addLink({

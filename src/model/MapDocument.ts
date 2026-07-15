@@ -16,6 +16,7 @@ import {
   type ModelListener,
   type TypeDisposition,
 } from './api';
+import { GLOW_SIZE_MAX, GLOW_SIZE_MIN, STAR_SIZE_MAX, STAR_SIZE_MIN } from './glow';
 import type {
   CameraState,
   Character,
@@ -23,7 +24,7 @@ import type {
   LineStyle,
   Link,
   LinkId,
-  MapFileV1,
+  MapFile,
   RelationType,
   RelationTypeId,
   Vec3,
@@ -53,6 +54,9 @@ function cloneCharacter(c: Character): Character {
     position: cloneVec3(c.position),
   };
   if (c.picture !== undefined) copy.picture = c.picture;
+  if (c.glowColor !== undefined) copy.glowColor = c.glowColor;
+  if (c.glowSize !== undefined) copy.glowSize = c.glowSize;
+  if (c.starSize !== undefined) copy.starSize = c.starSize;
   return copy;
 }
 
@@ -92,6 +96,29 @@ function requireName(name: string, what: string): string {
   return trimmed;
 }
 
+/**
+ * Spec-002 star fields, validated identically by updateCharacter and the
+ * save-file loader. The ModelErrorCode union is frozen (api.ts must not
+ * change), so malformed values reuse 'invalid-file' as the generic
+ * bad-value code; the message names the offending field.
+ */
+function requireGlowColor(value: string, where: string): string {
+  if (!HEX_COLOR.test(value)) {
+    throw new ModelError('invalid-file', `${where} must be a CSS hex color like "#66ccff".`);
+  }
+  return value;
+}
+
+function requireSizeInRange(value: number, min: number, max: number, where: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    throw new ModelError(
+      'invalid-file',
+      `${where} must be a finite number between ${min} and ${max}.`,
+    );
+  }
+  return value;
+}
+
 function newId(): string {
   return crypto.randomUUID();
 }
@@ -108,7 +135,7 @@ export class MapDocument implements CharacterMapModel {
    * Prefer the factories: createEmptyMap() and loadMap(). The file, when
    * given, must already be validated; it is deep-copied, never aliased.
    */
-  constructor(file?: MapFileV1) {
+  constructor(file?: MapFile) {
     if (file) {
       this._characters = file.characters.map(cloneCharacter);
       this._relationTypes = file.relationTypes.map(cloneRelationType);
@@ -216,12 +243,32 @@ export class MapDocument implements CharacterMapModel {
     }
     // Validate everything before mutating anything.
     const name = patch.name !== undefined ? requireName(patch.name, 'character') : undefined;
+    if (patch.glowColor !== undefined) requireGlowColor(patch.glowColor, 'glowColor');
+    if (patch.glowSize !== undefined) {
+      requireSizeInRange(patch.glowSize, GLOW_SIZE_MIN, GLOW_SIZE_MAX, 'glowSize');
+    }
+    if (patch.starSize !== undefined) {
+      requireSizeInRange(patch.starSize, STAR_SIZE_MIN, STAR_SIZE_MAX, 'starSize');
+    }
     if (name !== undefined) character.name = name;
     if (patch.description !== undefined) character.description = patch.description;
     if (patch.position !== undefined) character.position = cloneVec3(patch.position);
+    // Present-but-undefined optional keys clear the override (same for all four).
     if ('picture' in patch) {
       if (patch.picture === undefined) delete character.picture;
       else character.picture = patch.picture;
+    }
+    if ('glowColor' in patch) {
+      if (patch.glowColor === undefined) delete character.glowColor;
+      else character.glowColor = patch.glowColor;
+    }
+    if ('glowSize' in patch) {
+      if (patch.glowSize === undefined) delete character.glowSize;
+      else character.glowSize = patch.glowSize;
+    }
+    if ('starSize' in patch) {
+      if (patch.starSize === undefined) delete character.starSize;
+      else character.starSize = patch.starSize;
     }
     this.touch({ kind: 'character-updated', id });
   }
@@ -369,9 +416,9 @@ export class MapDocument implements CharacterMapModel {
 
   // ---- Persistence ----------------------------------------------------------
 
-  toFile(): MapFileV1 {
+  toFile(): MapFile {
     return {
-      version: 1,
+      version: 2,
       characters: this._characters.map(cloneCharacter),
       relationTypes: this._relationTypes.map(cloneRelationType),
       links: this._links.map(cloneLink),
@@ -436,7 +483,9 @@ export function createEmptyMap(): MapDocument {
 }
 
 /**
- * Load a save file (parsed JSON of unknown shape). Validates the whole file
+ * Load a save file (parsed JSON of unknown shape). Accepts version 2 and
+ * migrates version 1 transparently (v1 characters load with automatic glow
+ * colors and size 1, i.e. the fields stay absent). Validates the whole file
  * before constructing anything, so a bad file never partially loads; throws
  * ModelError('invalid-file') with a message naming the offending field.
  * The result is not dirty.
@@ -501,7 +550,12 @@ function parseArray(value: unknown, path: string): readonly unknown[] {
   return value;
 }
 
-function parseCharacter(value: unknown, path: string, ids: Set<string>): Character {
+function parseCharacter(
+  value: unknown,
+  path: string,
+  ids: Set<string>,
+  version: 1 | 2,
+): Character {
   if (!isRecord(value)) invalid(`${path} must be an object.`);
   const character: Character = {
     id: parseId(value.id, `${path}.id`, ids),
@@ -511,6 +565,32 @@ function parseCharacter(value: unknown, path: string, ids: Set<string>): Charact
   };
   if (value.picture !== undefined) {
     character.picture = parseString(value.picture, `${path}.picture`);
+  }
+  if (version === 2) {
+    // Spec-002 fields: optional; validated when present. Version-1 files
+    // predate them, so they are ignored there (migration = fields absent).
+    if (value.glowColor !== undefined) {
+      character.glowColor = requireGlowColor(
+        parseString(value.glowColor, `${path}.glowColor`),
+        `${path}.glowColor`,
+      );
+    }
+    if (value.glowSize !== undefined) {
+      character.glowSize = requireSizeInRange(
+        parseFiniteNumber(value.glowSize, `${path}.glowSize`),
+        GLOW_SIZE_MIN,
+        GLOW_SIZE_MAX,
+        `${path}.glowSize`,
+      );
+    }
+    if (value.starSize !== undefined) {
+      character.starSize = requireSizeInRange(
+        parseFiniteNumber(value.starSize, `${path}.starSize`),
+        STAR_SIZE_MIN,
+        STAR_SIZE_MAX,
+        `${path}.starSize`,
+      );
+    }
   }
   return character;
 }
@@ -569,15 +649,17 @@ function parseLink(
   };
 }
 
-function validateMapFile(data: unknown): MapFileV1 {
+/** Validates a v1 or v2 file; the result is always migrated to version 2. */
+function validateMapFile(data: unknown): MapFile {
   if (!isRecord(data)) invalid('Save file must be a JSON object.');
-  if (data.version !== 1) {
-    invalid(`Unsupported save-file version ${JSON.stringify(data.version)} (expected 1).`);
+  if (data.version !== 1 && data.version !== 2) {
+    invalid(`Unsupported save-file version ${JSON.stringify(data.version)} (expected 1 or 2).`);
   }
+  const version = data.version;
 
   const characterIds = new Set<string>();
   const characters = parseArray(data.characters, 'characters').map((v, i) =>
-    parseCharacter(v, `characters[${i}]`, characterIds),
+    parseCharacter(v, `characters[${i}]`, characterIds, version),
   );
 
   const typeIds = new Set<string>();
@@ -597,5 +679,5 @@ function validateMapFile(data: unknown): MapFileV1 {
     target: parseVec3(data.camera.target, 'camera.target'),
   };
 
-  return { version: 1, characters, relationTypes, links, camera };
+  return { version: 2, characters, relationTypes, links, camera };
 }

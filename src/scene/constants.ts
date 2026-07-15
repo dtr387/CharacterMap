@@ -41,8 +41,20 @@ export const LINK_TUBE_RADIUS = 0.14;
 export const ARROW_LENGTH = 0.3;
 export const ARROW_RADIUS = 0.09;
 
+/**
+ * Glow halo sprite: square side in world units at glowSize = 1 (multiplied by
+ * the character's glowSize, and by starSize via the group scale).
+ */
+export const GLOW_BASE_SIZE = 3.6;
+export const GLOW_OPACITY = 0.85;
+
+/** Background starfield: point count and shell radii (far outside the working volume). */
+export const STARFIELD_COUNT = 2400;
+export const STARFIELD_RADIUS_MIN = 350;
+export const STARFIELD_RADIUS_MAX = 950;
+
 /** Palette. */
-export const COLOR_BACKGROUND = 0x14171c;
+export const COLOR_BACKGROUND = 0x05060a; // near-black deep space (spec 002)
 export const COLOR_HANDLE = 0x8ab4ff;
 export const COLOR_RUBBER_BAND = 0x8ab4ff;
 export const CARD_BORDER_DEFAULT = '#3a4150';

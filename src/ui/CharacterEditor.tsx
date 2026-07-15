@@ -1,5 +1,16 @@
 import { useRef, useState } from 'react';
-import type { Character, CharacterMapModel, Link } from '../model';
+import {
+  effectiveGlowColor,
+  GLOW_SIZE_DEFAULT,
+  GLOW_SIZE_MAX,
+  GLOW_SIZE_MIN,
+  STAR_SIZE_DEFAULT,
+  STAR_SIZE_MAX,
+  STAR_SIZE_MIN,
+  type Character,
+  type CharacterMapModel,
+  type Link,
+} from '../model';
 import type { SelectionStore } from '../app/types';
 import { describeError } from './errors';
 import { processPictureFile } from './image';
@@ -122,6 +133,61 @@ export function CharacterEditor(props: {
         />
         {pictureBusy && <p className="cm-muted">Processing image…</p>}
         {pictureError && <p className="cm-inline-error">{pictureError}</p>}
+      </div>
+
+      {/* Star (spec 002): glow color/size + whole-star size. React's onChange
+          on color/range inputs is the native 'input' event, so drags and
+          picker moves write to the model live. */}
+      <div className="cm-field">
+        <span>
+          Star{' '}
+          <span className={character.glowColor ? 'cm-glow-badge' : 'cm-glow-badge cm-glow-badge-auto'}>
+            {character.glowColor ? 'Custom color' : 'Auto color'}
+          </span>
+        </span>
+        <div className="cm-star-row">
+          <input
+            type="color"
+            className="cm-glow-swatch"
+            title="Glow color (click to pick)"
+            value={effectiveGlowColor(character)}
+            onChange={(e) => model.updateCharacter(character.id, { glowColor: e.target.value })}
+          />
+          <label className="cm-star-slider">
+            <span>Glow size ×{(character.glowSize ?? GLOW_SIZE_DEFAULT).toFixed(2)}</span>
+            <input
+              type="range"
+              min={GLOW_SIZE_MIN}
+              max={GLOW_SIZE_MAX}
+              step={0.05}
+              value={character.glowSize ?? GLOW_SIZE_DEFAULT}
+              onChange={(e) =>
+                model.updateCharacter(character.id, { glowSize: Number(e.target.value) })
+              }
+            />
+          </label>
+          <button
+            className="cm-btn"
+            disabled={character.glowColor === undefined}
+            title="Clear the custom color and return to the automatic hue"
+            onClick={() => model.updateCharacter(character.id, { glowColor: undefined })}
+          >
+            Auto
+          </button>
+        </div>
+        <label className="cm-star-slider">
+          <span>Star size ×{(character.starSize ?? STAR_SIZE_DEFAULT).toFixed(2)}</span>
+          <input
+            type="range"
+            min={STAR_SIZE_MIN}
+            max={STAR_SIZE_MAX}
+            step={0.05}
+            value={character.starSize ?? STAR_SIZE_DEFAULT}
+            onChange={(e) =>
+              model.updateCharacter(character.id, { starSize: Number(e.target.value) })
+            }
+          />
+        </label>
       </div>
 
       <div className="cm-field">

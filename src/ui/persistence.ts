@@ -5,11 +5,11 @@
  * before the host's replaceDocument gets a chance to throw.
  */
 
-import type { CharacterMapModel, MapFileV1 } from '../model';
+import type { CharacterMapModel, MapFile, MapFileV1 } from '../model';
 
 export const SAVE_FILE_NAME = 'map.charactermap.json';
 
-export type ParseResult = { ok: true; file: MapFileV1 } | { ok: false; error: string };
+export type ParseResult = { ok: true; file: MapFile | MapFileV1 } | { ok: false; error: string };
 
 export function parseMapFile(text: string): ParseResult {
   let data: unknown;
@@ -22,7 +22,8 @@ export function parseMapFile(text: string): ParseResult {
     return { ok: false, error: 'That file is not a CharacterMap file.' };
   }
   const record = data as Record<string, unknown>;
-  if (record.version !== 1) {
+  // Version 2 is current; version 1 is migrated by loadMap.
+  if (record.version !== 1 && record.version !== 2) {
     return { ok: false, error: 'Unsupported or missing file version.' };
   }
   if (
@@ -34,7 +35,7 @@ export function parseMapFile(text: string): ParseResult {
   ) {
     return { ok: false, error: 'That file is missing required CharacterMap data.' };
   }
-  return { ok: true, file: data as MapFileV1 };
+  return { ok: true, file: data as MapFile | MapFileV1 };
 }
 
 /** model.toFile() → JSON → browser download, then markSaved(). */

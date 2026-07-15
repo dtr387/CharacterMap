@@ -14,6 +14,7 @@ import { InteractionController } from './interactions';
 import { LinkManager } from './links';
 import { toVec3, toVector3 } from './math';
 import { NodeManager } from './nodes';
+import { createStarfield } from './starfield';
 
 function camerasEqual(a: CameraState, b: CameraState): boolean {
   const eps = 1e-6;
@@ -33,10 +34,10 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(COLOR_BACKGROUND);
 
-  // Subtle ground reference so orbiting and empty space are legible.
-  const grid = new THREE.GridHelper(60, 60, 0x272d38, 0x1c2129);
-  grid.position.y = -4;
-  scene.add(grid);
+  // Deep-space backdrop (spec 002): static far-away star points, never in any
+  // raycast target list — clicking them is clicking empty space.
+  const starfield = createStarfield();
+  scene.add(starfield.object);
 
   const camera = new THREE.PerspectiveCamera(
     60,
@@ -170,8 +171,8 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
     controls.dispose();
     nodes.dispose();
     links.dispose();
-    grid.geometry.dispose();
-    (grid.material as THREE.Material).dispose();
+    scene.remove(starfield.object);
+    starfield.dispose();
     renderer.dispose();
     renderer.domElement.remove();
   };
