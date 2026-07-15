@@ -1,0 +1,21 @@
+/* App shell: the scene canvas fills the viewport; the UI HUD overlays it
+   (ui.css makes the HUD pointer-transparent outside its own controls). */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+.app-scene,
+.app-hud {
+  position: absolute;
+  inset: 0;
+}
+
+/* The HUD container must not intercept scene input; ui.css re-enables
+   pointer-events on the actual controls inside. */
+.app-hud {
+  pointer-events: none;
+}

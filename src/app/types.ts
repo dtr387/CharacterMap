@@ -59,6 +59,12 @@ export interface UIController {
  * Mounts the React toolbar + side panel into `container`; the side panel
  * follows `selection`. Owns New/Open/Save flows including unsaved-changes
  * warnings. Returns the controller plus a dispose function.
+ *
+ * Extension: the concrete mountUI accepts an optional 4th argument,
+ * `UIHostActions` (src/ui/hostActions.ts) — the host hook that swaps in a
+ * whole new document for New/Open, since the model instance here is fixed
+ * at mount. The app entry (src/main.tsx) wires it by disposing and
+ * remounting both layers around the replacement.
  */
 export type MountUI = (
   container: HTMLElement,
