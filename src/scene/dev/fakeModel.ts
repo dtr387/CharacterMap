@@ -15,7 +15,7 @@ import {
   type CharacterMapModel,
   type Link,
   type LinkId,
-  type MapFileV1,
+  type MapFile,
   type ModelErrorCode,
   type ModelEvent,
   type ModelListener,
@@ -26,7 +26,7 @@ import {
 
 export interface FakeModel extends CharacterMapModel {
   /** Dev-only: swap the whole document and emit 'document-replaced'. */
-  devReplaceDocument(file: Omit<MapFileV1, 'version'>): void;
+  devReplaceDocument(file: Omit<MapFile, 'version'>): void;
 }
 
 export function createFakeModel(): FakeModel {
@@ -116,7 +116,15 @@ export function createFakeModel(): FakeModel {
     updateCharacter(cid, patch) {
       const character = characters.find((c) => c.id === cid);
       if (!character) throw new ModelError('missing-character', `No character ${cid}`);
-      characters = characters.map((c) => (c.id === cid ? { ...c, ...patch } : c));
+      characters = characters.map((c) => {
+        if (c.id !== cid) return c;
+        const next: Character = { ...c, ...patch };
+        // Present-but-undefined optional keys clear the field, like MapDocument.
+        for (const key of ['picture', 'glowColor', 'glowSize', 'starSize'] as const) {
+          if (key in patch && patch[key] === undefined) delete next[key];
+        }
+        return next;
+      });
       emit({ kind: 'character-updated', id: cid });
     },
     removeCharacter(cid) {
@@ -193,9 +201,9 @@ export function createFakeModel(): FakeModel {
       emit({ kind: 'camera-changed' });
     },
 
-    toFile(): MapFileV1 {
+    toFile(): MapFile {
       return {
-        version: 1,
+        version: 2,
         characters: characters.map((c) => ({ ...c })),
         relationTypes: relationTypes.map((t) => ({ ...t })),
         links: links.map((l) => ({ ...l })),

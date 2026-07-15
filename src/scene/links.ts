@@ -206,11 +206,19 @@ export class LinkManager {
     if (dist < 1e-4) return null;
     dir.divideScalar(dist);
 
-    // Pull the ends back from the node centers, but keep a visible stub for
-    // very close nodes.
-    const gap = Math.min(LINK_END_GAP, dist * 0.35);
-    const start = from.clone().add(dir.clone().multiplyScalar(gap));
-    const end = to.clone().sub(dir.clone().multiplyScalar(gap));
+    // Pull the ends back from the node centers so lines attach at the card
+    // edge — scaled per endpoint by starSize (spec 002) — but keep a visible
+    // stub for very close nodes.
+    const gapSource = Math.min(
+      LINK_END_GAP * (this.model.getCharacter(link.sourceId)?.starSize ?? 1),
+      dist * 0.35,
+    );
+    const gapTarget = Math.min(
+      LINK_END_GAP * (this.model.getCharacter(link.targetId)?.starSize ?? 1),
+      dist * 0.35,
+    );
+    const start = from.clone().add(dir.clone().multiplyScalar(gapSource));
+    const end = to.clone().sub(dir.clone().multiplyScalar(gapTarget));
 
     const type = this.model.getRelationType(link.typeId) ?? FALLBACK_TYPE;
     const curve = linkCurve(start, end, perp, offset);
