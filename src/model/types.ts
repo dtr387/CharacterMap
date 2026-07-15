@@ -26,6 +26,18 @@ export interface Character {
   picture?: string;
   description: string;
   position: Vec3;
+  /**
+   * Star-glow tint as a CSS hex color (e.g. "#66ccff"). Undefined = automatic
+   * hue derived deterministically from the id (see effectiveGlowColor).
+   */
+  glowColor?: string;
+  /** Glow-halo scale multiplier, range 0.25–3. Undefined = 1. */
+  glowSize?: number;
+  /**
+   * Whole-star scale multiplier (card, glow, link handle, and their hit
+   * targets scale together), range 0.5–2.5. Undefined = 1.
+   */
+  starSize?: number;
 }
 
 export type LineStyle = 'solid' | 'dashed' | 'dotted';
@@ -61,7 +73,10 @@ export interface CameraState {
   target: Vec3;
 }
 
-/** Serialized save-file schema. Bump the version on breaking changes and migrate on load. */
+/**
+ * Legacy version-1 save-file schema (spec 001, before the glow fields
+ * existed). Still accepted by loadMap, which migrates it to version 2.
+ */
 export interface MapFileV1 {
   version: 1;
   characters: Character[];
@@ -69,3 +84,18 @@ export interface MapFileV1 {
   links: Link[];
   camera: CameraState;
 }
+
+/**
+ * Version-2 save-file schema (spec 002): characters may carry glowColor /
+ * glowSize / starSize. Saves always write this version.
+ */
+export interface MapFileV2 {
+  version: 2;
+  characters: Character[];
+  relationTypes: RelationType[];
+  links: Link[];
+  camera: CameraState;
+}
+
+/** The current save-file format: what toFile() writes. Bump on breaking changes and migrate on load. */
+export type MapFile = MapFileV2;

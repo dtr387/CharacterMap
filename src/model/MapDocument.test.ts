@@ -497,6 +497,7 @@ function buildFullDoc() {
     picture: 'data:image/jpeg;base64,QUJD',
   });
   const b = doc.addCharacter({ name: 'Bob', position: { x: -1, y: 0, z: 0.5 } });
+  doc.updateCharacter(a.id, { glowColor: '#66ccff', glowSize: 2.5, starSize: 1.75 });
   const nemesis = doc.addRelationType({ name: 'Nemesis', color: '#ab12cd', lineStyle: 'dotted' });
   doc.addLink({
     sourceId: a.id,
@@ -562,7 +563,8 @@ describe('loadMap rejects invalid files', () => {
     for (const data of [null, undefined, 42, 'map', [], true]) {
       expectModelError(() => loadMap(data), 'invalid-file');
     }
-    expectInvalid((f) => void (f.version = 2));
+    expectInvalid((f) => void (f.version = 3));
+    expectInvalid((f) => void (f.version = '2'));
     expectInvalid((f) => void delete f.version);
   });
 
@@ -633,6 +635,147 @@ describe('loadMap rejects invalid files', () => {
     const file = JSON.parse(JSON.stringify(buildFullDoc().toFile()));
     file.links[1].typeId = 'ghost';
     expect(() => loadMap(file)).toThrowError(ModelError);
+  });
+});
+
+// ---- Star glow fields (spec 002) ---------------------------------------------------
+
+describe('star glow fields', () => {
+  it('updateCharacter sets glowColor, glowSize, and starSize', () => {
+    const { doc, ids } = docWithCharacters('Alice');
+    const id = ids[0]!;
+    doc.updateCharacter(id, { glowColor: '#ff8800', glowSize: 0.25, starSize: 2.5 });
+    expect(doc.getCharacter(id)).toMatchObject({
+      glowColor: '#ff8800',
+      glowSize: 0.25,
+      starSize: 2.5,
+    });
+  });
+
+  it('present-but-undefined keys clear an override (same pattern as picture)', () => {
+    const { doc, ids } = docWithCharacters('Alice');
+    const id = ids[0]!;
+    doc.updateCharacter(id, { glowColor: '#ff8800', glowSize: 2, starSize: 2 });
+    // A patch without the keys leaves them untouched…
+    doc.updateCharacter(id, { description: 'x' });
+    expect(doc.getCharacter(id)).toMatchObject({ glowColor: '#ff8800', glowSize: 2, starSize: 2 });
+    // …while explicit undefined removes each one.
+    doc.updateCharacter(id, { glowColor: undefined, glowSize: undefined, starSize: undefined });
+    const after = doc.getCharacter(id)!;
+    expect('glowColor' in after).toBe(false);
+    expect('glowSize' in after).toBe(false);
+    expect('starSize' in after).toBe(false);
+  });
+
+  it('updateCharacter rejects malformed colors and out-of-range or non-finite sizes', () => {
+    const { doc, ids } = docWithCharacters('Alice');
+    const id = ids[0]!;
+    for (const glowColor of ['red', '66ccff', '#66ccf', '#xyzxyz', '']) {
+      expectRejectedUnchanged(doc, () => doc.updateCharacter(id, { glowColor }), 'invalid-file');
+    }
+    for (const glowSize of [0.24, 3.01, -1, 0, NaN, Infinity, -Infinity]) {
+      expectRejectedUnchanged(doc, () => doc.updateCharacter(id, { glowSize }), 'invalid-file');
+    }
+    for (const starSize of [0.49, 2.51, -1, 0, NaN, Infinity]) {
+      expectRejectedUnchanged(doc, () => doc.updateCharacter(id, { starSize }), 'invalid-file');
+    }
+  });
+
+  it('accepts the documented range boundaries', () => {
+    const { doc, ids } = docWithCharacters('Alice');
+    const id = ids[0]!;
+    doc.updateCharacter(id, { glowSize: 0.25, starSize: 0.5 });
+    doc.updateCharacter(id, { glowSize: 3, starSize: 2.5 });
+    expect(doc.getCharacter(id)).toMatchObject({ glowSize: 3, starSize: 2.5 });
+  });
+
+  it('a rejected glow patch applies none of its other fields', () => {
+    const { doc, ids } = docWithCharacters('Alice');
+    const id = ids[0]!;
+    expectRejectedUnchanged(
+      doc,
+      () => doc.updateCharacter(id, { name: 'Renamed', glowSize: 99 }),
+      'invalid-file',
+    );
+    expect(doc.getCharacter(id)?.name).toBe('Alice');
+  });
+
+  it('toFile writes version 2 and persists all three fields through a round-trip', () => {
+    const doc = buildFullDoc();
+    const file = doc.toFile();
+    expect(file.version).toBe(2);
+    expect(file.characters[0]).toMatchObject({
+      glowColor: '#66ccff',
+      glowSize: 2.5,
+      starSize: 1.75,
+    });
+    const loaded = loadMap(JSON.parse(JSON.stringify(file)));
+    expect(loaded.toFile()).toEqual(file);
+    expect(loaded.characters[1]!.glowColor).toBeUndefined();
+    expect(loaded.characters[1]!.glowSize).toBeUndefined();
+    expect(loaded.characters[1]!.starSize).toBeUndefined();
+  });
+
+  it('migrates a hand-written version-1 file: loads with the fields absent, saves as v2', () => {
+    const v1 = {
+      version: 1,
+      characters: [
+        {
+          id: 'c-old',
+          name: 'Legacy Hero',
+          description: 'from spec 001',
+          position: { x: 1, y: 2, z: 3 },
+        },
+      ],
+      relationTypes: [{ id: 'rt-x', name: 'X', color: '#123456', lineStyle: 'solid' }],
+      links: [],
+      camera: { position: { x: 0, y: 0, z: 12 }, target: { x: 0, y: 0, z: 0 } },
+    };
+    const doc = loadMap(v1);
+    const hero = doc.getCharacter('c-old')!;
+    expect('glowColor' in hero).toBe(false);
+    expect('glowSize' in hero).toBe(false);
+    expect('starSize' in hero).toBe(false);
+    expect(doc.toFile().version).toBe(2);
+    expect(doc.dirty).toBe(false);
+  });
+
+  it('version-1 files ignore glow fields entirely (they did not exist yet)', () => {
+    const v1 = JSON.parse(JSON.stringify(buildFullDoc().toFile()));
+    v1.version = 1;
+    v1.characters[0].glowColor = 'not-even-a-color';
+    v1.characters[0].glowSize = 999;
+    const doc = loadMap(v1);
+    expect(doc.characters[0]!.glowColor).toBeUndefined();
+    expect(doc.characters[0]!.glowSize).toBeUndefined();
+  });
+
+  it('rejects malformed v2 glow values on load', () => {
+    const mutations: Array<(f: any) => void> = [
+      (f) => void (f.characters[0].glowColor = 'red'),
+      (f) => void (f.characters[0].glowColor = 7),
+      (f) => void (f.characters[0].glowSize = 0.2),
+      (f) => void (f.characters[0].glowSize = 3.5),
+      (f) => void (f.characters[0].glowSize = 'big'),
+      (f) => void (f.characters[0].glowSize = null),
+      (f) => void (f.characters[0].starSize = 0.4),
+      (f) => void (f.characters[0].starSize = 2.6),
+      (f) => void (f.characters[0].starSize = Number.POSITIVE_INFINITY),
+    ];
+    for (const mutate of mutations) {
+      const file = JSON.parse(JSON.stringify(buildFullDoc().toFile()));
+      mutate(file);
+      expectModelError(() => loadMap(JSON.parse(JSON.stringify(file))), 'invalid-file');
+    }
+  });
+
+  it('accepts v2 files where the fields are simply absent', () => {
+    const file = JSON.parse(JSON.stringify(buildFullDoc().toFile()));
+    delete file.characters[0].glowColor;
+    delete file.characters[0].glowSize;
+    delete file.characters[0].starSize;
+    const doc = loadMap(file);
+    expect(doc.characters[0]!.glowColor).toBeUndefined();
   });
 });
 
