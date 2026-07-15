@@ -133,6 +133,20 @@ export interface CharacterMapModel {
 
   setCamera(state: CameraState): void;
 
+  // ---- History (spec 003, "Undo / redo") ------------------------------------
+  /** True when undo()/redo() would change the document. */
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  /**
+   * Step backward/forward through mutation history. Every mutation above is
+   * one undoable step (rapid updates to the same fields of the same entity
+   * coalesce); camera changes never enter history and are never altered by
+   * undo/redo. After a step the model emits 'document-replaced' so observers
+   * fully resync. Safe no-ops when there is nothing to undo/redo.
+   */
+  undo(): void;
+  redo(): void;
+
   // ---- Persistence ----------------------------------------------------------
   /** Serializable snapshot of the whole document (current save-file version). */
   toFile(): MapFile;

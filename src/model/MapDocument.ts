@@ -68,6 +68,40 @@ function cloneLink(l: Link): Link {
   return { ...l };
 }
 
+// ---- History (spec 003, "Undo / redo") --------------------------------------
+
+/**
+ * Undo history is snapshot-based: after every successful mutation the mutable
+ * document state (characters, relation types, links — never the camera) is
+ * deep-cloned and appended. Clones share immutable strings, so snapshots are
+ * cheap at this document scale, and restoring one can never desync from an
+ * inverse-operation bug.
+ */
+interface HistorySnapshot {
+  readonly characters: readonly Character[];
+  readonly relationTypes: readonly RelationType[];
+  readonly links: readonly Link[];
+}
+
+/** Maximum undoable steps kept; the oldest step drops beyond this. */
+const HISTORY_LIMIT = 100;
+
+/**
+ * Successive updates to the same field-set of the same entity merge into one
+ * undo step while each follows the previous within this window (sliding, so a
+ * continuously typed sentence or dragged slider is a single step).
+ */
+const COALESCE_WINDOW_MS = 800;
+
+/** Coalescing identity: entity kind + id + the exact set of patched fields. */
+function updateCoalesceKey(
+  kind: 'character' | 'type' | 'link',
+  id: string,
+  patch: Record<string, unknown>,
+): string {
+  return `${kind}:${id}:${Object.keys(patch).sort().join(',')}`;
+}
+
 // ---- Duplicate rule (api.ts): ordered pairs occupied per relation type -----
 
 function pairKey(typeId: RelationTypeId, sourceId: CharacterId, targetId: CharacterId): string {
@@ -128,8 +162,23 @@ export class MapDocument implements CharacterMapModel {
   private readonly _relationTypes: RelationType[];
   private readonly _links: Link[];
   private _camera: CameraState;
-  private _dirty = false;
   private readonly listeners = new Set<ModelListener>();
+
+  // History (spec 003): states[index] is always the current document state;
+  // entries before it are undoable, after it redoable. History is per-instance
+  // session state — a fresh document (New/Open) starts with only its baseline.
+  private readonly states: HistorySnapshot[];
+  private index = 0;
+  /** History position at the last markSaved()/construction; -1 once that
+   * position has been dropped by the HISTORY_LIMIT cap (unreachable). */
+  private savedIndex = 0;
+  /** Camera changes never enter history but do count as unsaved changes. */
+  private cameraDirty = false;
+  private coalesceKey: string | null = null;
+  private coalesceTime = 0;
+  /** Non-null while a mutation runs: events buffer here and flush after the
+   * history push, so listeners never observe a half-recorded mutation. */
+  private pendingEvents: ModelEvent[] | null = null;
 
   /**
    * Prefer the factories: createEmptyMap() and loadMap(). The file, when
@@ -147,6 +196,7 @@ export class MapDocument implements CharacterMapModel {
       this._links = [];
       this._camera = cloneCamera(DEFAULT_CAMERA);
     }
+    this.states = [this.captureSnapshot()];
   }
 
   // ---- Queries ------------------------------------------------------------
@@ -172,7 +222,9 @@ export class MapDocument implements CharacterMapModel {
   }
 
   get dirty(): boolean {
-    return this._dirty;
+    // Dirty tracks truth across undo/redo: standing exactly on the last-saved
+    // history position with an unmoved camera is clean; anything else is not.
+    return this.cameraDirty || this.index !== this.savedIndex;
   }
 
   getCharacter(id: CharacterId): Character | undefined {
@@ -223,20 +275,28 @@ export class MapDocument implements CharacterMapModel {
   // ---- Mutations ------------------------------------------------------------
 
   addCharacter(input: AddCharacterInput): Character {
-    const name = requireName(input.name, 'character');
-    const character: Character = {
-      id: newId(),
-      name,
-      description: input.description ?? '',
-      position: cloneVec3(input.position),
-    };
-    if (input.picture !== undefined) character.picture = input.picture;
-    this._characters.push(character);
-    this.touch({ kind: 'character-added', id: character.id });
-    return cloneCharacter(character);
+    return this.record(null, () => {
+      const name = requireName(input.name, 'character');
+      const character: Character = {
+        id: newId(),
+        name,
+        description: input.description ?? '',
+        position: cloneVec3(input.position),
+      };
+      if (input.picture !== undefined) character.picture = input.picture;
+      this._characters.push(character);
+      this.touch({ kind: 'character-added', id: character.id });
+      return cloneCharacter(character);
+    });
   }
 
   updateCharacter(id: CharacterId, patch: Partial<Omit<Character, 'id'>>): void {
+    this.record(updateCoalesceKey('character', id, patch), () => {
+      this.applyCharacterUpdate(id, patch);
+    });
+  }
+
+  private applyCharacterUpdate(id: CharacterId, patch: Partial<Omit<Character, 'id'>>): void {
     const character = this.getCharacter(id);
     if (!character) {
       throw new ModelError('missing-character', `No character with id "${id}".`);
@@ -274,44 +334,57 @@ export class MapDocument implements CharacterMapModel {
   }
 
   removeCharacter(id: CharacterId): void {
-    const index = this._characters.findIndex((c) => c.id === id);
-    if (index === -1) {
-      throw new ModelError('missing-character', `No character with id "${id}".`);
-    }
-    // Cascade: a character's links go with it (spec, acceptance criterion 10).
-    const attached = this._links.filter((l) => l.sourceId === id || l.targetId === id);
-    for (const link of attached) {
-      this._links.splice(this._links.indexOf(link), 1);
-      this.touch({ kind: 'link-removed', id: link.id });
-    }
-    this._characters.splice(index, 1);
-    this.touch({ kind: 'character-removed', id });
+    this.record(null, () => {
+      const index = this._characters.findIndex((c) => c.id === id);
+      if (index === -1) {
+        throw new ModelError('missing-character', `No character with id "${id}".`);
+      }
+      // Cascade: a character's links go with it (spec, acceptance criterion 10).
+      // The whole cascade is one history step: undo restores links and all.
+      const attached = this._links.filter((l) => l.sourceId === id || l.targetId === id);
+      for (const link of attached) {
+        this._links.splice(this._links.indexOf(link), 1);
+        this.touch({ kind: 'link-removed', id: link.id });
+      }
+      this._characters.splice(index, 1);
+      this.touch({ kind: 'character-removed', id });
+    });
   }
 
   addRelationType(input: Omit<RelationType, 'id'>): RelationType {
-    const name = requireName(input.name, 'relation type');
-    const type: RelationType = {
-      id: newId(),
-      name,
-      color: input.color,
-      lineStyle: input.lineStyle,
-    };
-    this._relationTypes.push(type);
-    this.touch({ kind: 'type-added', id: type.id });
-    return cloneRelationType(type);
+    return this.record(null, () => {
+      const name = requireName(input.name, 'relation type');
+      const type: RelationType = {
+        id: newId(),
+        name,
+        color: input.color,
+        lineStyle: input.lineStyle,
+      };
+      this._relationTypes.push(type);
+      this.touch({ kind: 'type-added', id: type.id });
+      return cloneRelationType(type);
+    });
   }
 
   updateRelationType(id: RelationTypeId, patch: Partial<Omit<RelationType, 'id'>>): void {
-    const type = this.getRelationType(id);
-    if (!type) throw new ModelError('missing-type', `No relation type with id "${id}".`);
-    const name = patch.name !== undefined ? requireName(patch.name, 'relation type') : undefined;
-    if (name !== undefined) type.name = name;
-    if (patch.color !== undefined) type.color = patch.color;
-    if (patch.lineStyle !== undefined) type.lineStyle = patch.lineStyle;
-    this.touch({ kind: 'type-updated', id });
+    this.record(updateCoalesceKey('type', id, patch), () => {
+      const type = this.getRelationType(id);
+      if (!type) throw new ModelError('missing-type', `No relation type with id "${id}".`);
+      const name = patch.name !== undefined ? requireName(patch.name, 'relation type') : undefined;
+      if (name !== undefined) type.name = name;
+      if (patch.color !== undefined) type.color = patch.color;
+      if (patch.lineStyle !== undefined) type.lineStyle = patch.lineStyle;
+      this.touch({ kind: 'type-updated', id });
+    });
   }
 
   removeRelationType(id: RelationTypeId, disposition?: TypeDisposition): void {
+    this.record(null, () => {
+      this.applyRelationTypeRemoval(id, disposition);
+    });
+  }
+
+  private applyRelationTypeRemoval(id: RelationTypeId, disposition?: TypeDisposition): void {
     const index = this._relationTypes.findIndex((t) => t.id === id);
     if (index === -1) {
       throw new ModelError('missing-type', `No relation type with id "${id}".`);
@@ -370,48 +443,83 @@ export class MapDocument implements CharacterMapModel {
   }
 
   addLink(input: AddLinkInput): Link {
-    this.assertLinkAllowed(input.sourceId, input.targetId, input.typeId, input.directed);
-    const link: Link = {
-      id: newId(),
-      sourceId: input.sourceId,
-      targetId: input.targetId,
-      typeId: input.typeId,
-      directed: input.directed,
-      summaryForward: input.summaryForward ?? '',
-      summaryReverse: input.summaryReverse ?? '',
-    };
-    this._links.push(link);
-    this.touch({ kind: 'link-added', id: link.id });
-    return cloneLink(link);
+    return this.record(null, () => {
+      this.assertLinkAllowed(input.sourceId, input.targetId, input.typeId, input.directed);
+      const link: Link = {
+        id: newId(),
+        sourceId: input.sourceId,
+        targetId: input.targetId,
+        typeId: input.typeId,
+        directed: input.directed,
+        summaryForward: input.summaryForward ?? '',
+        summaryReverse: input.summaryReverse ?? '',
+      };
+      this._links.push(link);
+      this.touch({ kind: 'link-added', id: link.id });
+      return cloneLink(link);
+    });
   }
 
   updateLink(id: LinkId, patch: Partial<Omit<Link, 'id'>>): void {
-    const link = this.getLink(id);
-    if (!link) throw new ModelError('missing-link', `No link with id "${id}".`);
-    // Merge into a candidate; only defined patch values apply. summaryReverse
-    // is untouched by direction toggles, so it survives one-way round trips.
-    const next = cloneLink(link);
-    if (patch.sourceId !== undefined) next.sourceId = patch.sourceId;
-    if (patch.targetId !== undefined) next.targetId = patch.targetId;
-    if (patch.typeId !== undefined) next.typeId = patch.typeId;
-    if (patch.directed !== undefined) next.directed = patch.directed;
-    if (patch.summaryForward !== undefined) next.summaryForward = patch.summaryForward;
-    if (patch.summaryReverse !== undefined) next.summaryReverse = patch.summaryReverse;
-    this.assertLinkAllowed(next.sourceId, next.targetId, next.typeId, next.directed, id);
-    Object.assign(link, next);
-    this.touch({ kind: 'link-updated', id });
+    this.record(updateCoalesceKey('link', id, patch), () => {
+      const link = this.getLink(id);
+      if (!link) throw new ModelError('missing-link', `No link with id "${id}".`);
+      // Merge into a candidate; only defined patch values apply. summaryReverse
+      // is untouched by direction toggles, so it survives one-way round trips.
+      const next = cloneLink(link);
+      if (patch.sourceId !== undefined) next.sourceId = patch.sourceId;
+      if (patch.targetId !== undefined) next.targetId = patch.targetId;
+      if (patch.typeId !== undefined) next.typeId = patch.typeId;
+      if (patch.directed !== undefined) next.directed = patch.directed;
+      if (patch.summaryForward !== undefined) next.summaryForward = patch.summaryForward;
+      if (patch.summaryReverse !== undefined) next.summaryReverse = patch.summaryReverse;
+      this.assertLinkAllowed(next.sourceId, next.targetId, next.typeId, next.directed, id);
+      Object.assign(link, next);
+      this.touch({ kind: 'link-updated', id });
+    });
   }
 
   removeLink(id: LinkId): void {
-    const index = this._links.findIndex((l) => l.id === id);
-    if (index === -1) throw new ModelError('missing-link', `No link with id "${id}".`);
-    this._links.splice(index, 1);
-    this.touch({ kind: 'link-removed', id });
+    this.record(null, () => {
+      const index = this._links.findIndex((l) => l.id === id);
+      if (index === -1) throw new ModelError('missing-link', `No link with id "${id}".`);
+      this._links.splice(index, 1);
+      this.touch({ kind: 'link-removed', id });
+    });
   }
 
   setCamera(state: CameraState): void {
+    // Camera changes never enter undo history (spec 003) but are savable
+    // document state, so they still count as unsaved changes.
     this._camera = cloneCamera(state);
-    this.touch({ kind: 'camera-changed' });
+    this.cameraDirty = true;
+    this.emit({ kind: 'camera-changed' });
+  }
+
+  // ---- History ----------------------------------------------------------------
+
+  get canUndo(): boolean {
+    return this.index > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.index < this.states.length - 1;
+  }
+
+  undo(): void {
+    if (!this.canUndo) return;
+    this.index--;
+    this.restoreSnapshot(this.states[this.index]!);
+    this.coalesceKey = null; // an edit after undo is always a fresh step
+    this.emit({ kind: 'document-replaced' });
+  }
+
+  redo(): void {
+    if (!this.canRedo) return;
+    this.index++;
+    this.restoreSnapshot(this.states[this.index]!);
+    this.coalesceKey = null;
+    this.emit({ kind: 'document-replaced' });
   }
 
   // ---- Persistence ----------------------------------------------------------
@@ -427,7 +535,9 @@ export class MapDocument implements CharacterMapModel {
   }
 
   markSaved(): void {
-    this._dirty = false;
+    this.savedIndex = this.index; // undoing back here is clean again
+    this.cameraDirty = false;
+    this.coalesceKey = null; // edits after a save must not merge into the saved step
   }
 
   // ---- Change notification --------------------------------------------------
@@ -468,9 +578,84 @@ export class MapDocument implements CharacterMapModel {
     }
   }
 
-  /** Record a successful mutation: mark dirty, then notify synchronously. */
+  /**
+   * Run one public mutation as one history step. The body validates before
+   * mutating (class invariant), so a throw means nothing changed and nothing
+   * is recorded. Events the body raises via touch() are buffered and flushed
+   * only after the history push, so listeners always observe the document
+   * with its history already consistent.
+   */
+  private record<T>(coalesceKey: string | null, mutation: () => T): T {
+    const buffered: ModelEvent[] = [];
+    this.pendingEvents = buffered;
+    let result: T;
+    try {
+      result = mutation();
+    } finally {
+      this.pendingEvents = null;
+    }
+    this.pushHistory(coalesceKey);
+    for (const event of buffered) this.emit(event);
+    return result;
+  }
+
+  private pushHistory(coalesceKey: string | null): void {
+    const now = Date.now();
+    const snapshot = this.captureSnapshot();
+    const coalesce =
+      coalesceKey !== null &&
+      coalesceKey === this.coalesceKey &&
+      this.index === this.states.length - 1 &&
+      now - this.coalesceTime <= COALESCE_WINDOW_MS;
+    if (coalesce) {
+      // Same field-set, same entity, within the window: replace the step's
+      // end state instead of adding a new step. (markSaved and undo/redo
+      // reset coalesceKey, so a saved or restored step is never overwritten.)
+      this.states[this.index] = snapshot;
+    } else {
+      this.states.length = this.index + 1; // a new edit truncates the redo tail
+      this.states.push(snapshot);
+      this.index++;
+      if (this.states.length > HISTORY_LIMIT + 1) {
+        this.states.shift();
+        this.index--;
+        // The saved position slides with the drop; if it falls off the front,
+        // the saved state is unreachable by undo and the document stays dirty.
+        this.savedIndex = this.savedIndex <= 0 ? -1 : this.savedIndex - 1;
+      }
+    }
+    this.coalesceKey = coalesceKey;
+    this.coalesceTime = now;
+  }
+
+  private captureSnapshot(): HistorySnapshot {
+    return {
+      characters: this._characters.map(cloneCharacter),
+      relationTypes: this._relationTypes.map(cloneRelationType),
+      links: this._links.map(cloneLink),
+    };
+  }
+
+  /** Replace live state with clones of a snapshot; the camera is untouched. */
+  private restoreSnapshot(snapshot: HistorySnapshot): void {
+    this._characters.length = 0;
+    for (const character of snapshot.characters) this._characters.push(cloneCharacter(character));
+    this._relationTypes.length = 0;
+    for (const type of snapshot.relationTypes) this._relationTypes.push(cloneRelationType(type));
+    this._links.length = 0;
+    for (const link of snapshot.links) this._links.push(cloneLink(link));
+  }
+
+  /** Raise a mutation event: buffered while a mutation is being recorded. */
   private touch(event: ModelEvent): void {
-    this._dirty = true;
+    if (this.pendingEvents) {
+      this.pendingEvents.push(event);
+      return;
+    }
+    this.emit(event);
+  }
+
+  private emit(event: ModelEvent): void {
     for (const listener of [...this.listeners]) listener(event);
   }
 }

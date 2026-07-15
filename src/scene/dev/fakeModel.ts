@@ -201,6 +201,17 @@ export function createFakeModel(): FakeModel {
       emit({ kind: 'camera-changed' });
     },
 
+    // History (spec 003): the scene harness never drives undo/redo; these are
+    // contract-satisfying no-ops only (the UI dev fake has a real history).
+    get canUndo() {
+      return false;
+    },
+    get canRedo() {
+      return false;
+    },
+    undo() {},
+    redo() {},
+
     toFile(): MapFile {
       return {
         version: 2,
