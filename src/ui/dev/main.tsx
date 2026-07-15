@@ -9,7 +9,7 @@
  * imported from src/app.
  */
 
-import type { MapFileV1 } from '../../model';
+import type { MapFile, MapFileV1 } from '../../model';
 import type { Selection, SelectionStore } from '../../app/types';
 import { mountUI, type UIHostActions } from '../index';
 import { createFakeModel } from './fakeModel';
@@ -40,7 +40,7 @@ const container: HTMLElement = rootEl;
 
 let dispose: (() => void) | null = null;
 
-function boot(file: MapFileV1 | null, seed = false): void {
+function boot(file: MapFile | MapFileV1 | null, seed = false): void {
   dispose?.();
   const model = createFakeModel(file ?? undefined);
 

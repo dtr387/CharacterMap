@@ -17,6 +17,7 @@ import {
   type CharacterMapModel,
   type Link,
   type LinkId,
+  type MapFile,
   type MapFileV1,
   type ModelErrorCode,
   type ModelEvent,
@@ -51,7 +52,7 @@ function hasDuplicates(links: readonly Link[]): boolean {
   return false;
 }
 
-export function createFakeModel(file?: MapFileV1): CharacterMapModel {
+export function createFakeModel(file?: MapFile | MapFileV1): CharacterMapModel {
   let characters: Character[] = (file?.characters ?? []).map((c) => ({
     ...c,
     position: copyVec(c.position),
@@ -156,8 +157,10 @@ export function createFakeModel(file?: MapFileV1): CharacterMapModel {
       if (!existing) throw new ModelError('missing-character', `No character ${id}`);
       const next: Character = { ...existing, ...patch };
       if ('name' in patch) next.name = requireName(patch.name ?? '');
-      // picture explicitly set to undefined removes it.
-      if ('picture' in patch && patch.picture === undefined) delete next.picture;
+      // Optional fields explicitly set to undefined are removed, like MapDocument.
+      for (const key of ['picture', 'glowColor', 'glowSize', 'starSize'] as const) {
+        if (key in patch && patch[key] === undefined) delete next[key];
+      }
       characters = characters.map((c) => (c.id === id ? next : c));
       emit({ kind: 'character-updated', id });
     },
@@ -255,9 +258,9 @@ export function createFakeModel(file?: MapFileV1): CharacterMapModel {
       emit({ kind: 'camera-changed' });
     },
 
-    toFile(): MapFileV1 {
+    toFile(): MapFile {
       return {
-        version: 1,
+        version: 2,
         characters: characters.map((c) => ({ ...c, position: copyVec(c.position) })),
         relationTypes: relationTypes.map((t) => ({ ...t })),
         links: links.map((l) => ({ ...l })),
