@@ -8,6 +8,11 @@ This project is run by a lead agent (senior engineer, OOP grounding) reporting t
 - Workers are assigned a specific spec file and implement only what it covers. If the spec is ambiguous or missing something, stop and raise it to the lead — do not improvise or expand scope.
 - Spec files live in `specs/` and include: goal, scope (in/out), design/approach, acceptance criteria, and a `Status:` line (`Draft` / `Approved`).
 
+## Spec Kit (GitHub Spec Kit)
+- New specs are authored with GitHub Spec Kit (`/speckit-specify`, `/speckit-clarify`, `/speckit-plan`, `/speckit-tasks`). Principles live in `.specify/memory/constitution.md`, which restates the rules in this file — keep the two in sync.
+- **Spec Kit's authoring pipeline is adopted; its single-agent `/speckit-implement` is NOT.** Implementation always follows the lead/worker + review model below. Delegated work goes to worker agents on isolated branches with lead review before a Dawson-gated merge.
+- Existing shipped specs (`specs/001`–`003`, single-file format) stay as-is; the Spec Kit multi-file structure applies going forward.
+
 ## Branch & review workflow
 - **Never commit directly to main/master.** All work happens on feature branches (one branch per worker/task).
 - **Workers: your first action before touching any file is `git checkout -b feat/<your-task>`, then confirm with `git branch --show-current` and state the result in your report.** Work found on main/master will be stopped and moved; commits on the wrong branch are treated as a workflow failure regardless of code quality.
