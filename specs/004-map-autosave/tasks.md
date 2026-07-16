@@ -98,7 +98,7 @@ Single-project layout at repo root: `src/model/`, `src/app/`, `src/ui/`, `src/ma
 **Purpose**: Regression safety and sign-off evidence for lead review + Dawson's merge gate
 
 - [x] T020 [P] Full regression pass: `npm test` (all suites incl. specs 001–003 coverage), `npm run build`, `tsc --noEmit` — all clean
-- [ ] T021 Walk the complete quickstart.md sign-off checklist incl. performance spot-checks (SC-003 no drag jank while debounce fires, SC-004 restore interactive ≤ 3 s) via the `verify` skill, and assemble the worker report for lead code review
+- [x] T021 Walk the complete quickstart.md sign-off checklist incl. performance spot-checks (SC-003 no drag jank while debounce fires, SC-004 restore interactive ≤ 3 s) via the `verify` skill, and assemble the worker report for lead code review
 - [x] T022 [P] Replace the Toolbar's manual dirty re-render nudge with a `saved-state-changed` subscription in src/ui/Toolbar.tsx (enabled by T003; user-visible behavior identical, covered by existing Toolbar expectations + T020 regression)
 
 ---
