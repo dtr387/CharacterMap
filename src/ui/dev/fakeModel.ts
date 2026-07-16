@@ -70,6 +70,25 @@ export function createFakeModel(file?: MapFile | MapFileV1): CharacterMapModel {
     for (const listener of [...listeners]) listener(event);
   };
 
+  // History (spec 003): simple functional undo/redo so the UI dev harness can
+  // exercise the toolbar buttons and shortcuts. The fake replaces its arrays
+  // on every mutation (never mutates them), so a snapshot is just the three
+  // references. No coalescing or saved-position dirty tracking here — that
+  // fidelity lives in the real model (MapDocument).
+  interface FakeSnapshot {
+    characters: Character[];
+    relationTypes: RelationType[];
+    links: Link[];
+  }
+  let past: FakeSnapshot[] = [];
+  let future: FakeSnapshot[] = [];
+  const snapshot = (): FakeSnapshot => ({ characters, relationTypes, links });
+  /** Call once per mutation, after every validation throw, before applying. */
+  const record = () => {
+    past = [...past, snapshot()].slice(-100);
+    future = [];
+  };
+
   const requireName = (name: string): string => {
     const trimmed = name.trim();
     if (!trimmed) throw new ModelError('name-required', 'A non-empty name is required.');
@@ -147,6 +166,7 @@ export function createFakeModel(file?: MapFile | MapFileV1): CharacterMapModel {
         position: copyVec(input.position),
         ...(input.picture !== undefined ? { picture: input.picture } : {}),
       };
+      record();
       characters = [...characters, character];
       emit({ kind: 'character-added', id: character.id });
       return character;
@@ -161,12 +181,14 @@ export function createFakeModel(file?: MapFile | MapFileV1): CharacterMapModel {
       for (const key of ['picture', 'glowColor', 'glowSize', 'starSize'] as const) {
         if (key in patch && patch[key] === undefined) delete next[key];
       }
+      record();
       characters = characters.map((c) => (c.id === id ? next : c));
       emit({ kind: 'character-updated', id });
     },
 
     removeCharacter(id) {
       if (!getCharacter(id)) throw new ModelError('missing-character', `No character ${id}`);
+      record();
       const attached = links.filter((l) => l.sourceId === id || l.targetId === id);
       links = links.filter((l) => l.sourceId !== id && l.targetId !== id);
       for (const link of attached) emit({ kind: 'link-removed', id: link.id });
@@ -181,6 +203,7 @@ export function createFakeModel(file?: MapFile | MapFileV1): CharacterMapModel {
         color: input.color,
         lineStyle: input.lineStyle,
       };
+      record();
       relationTypes = [...relationTypes, type];
       emit({ kind: 'type-added', id: type.id });
       return type;
@@ -191,6 +214,7 @@ export function createFakeModel(file?: MapFile | MapFileV1): CharacterMapModel {
       if (!existing) throw new ModelError('missing-type', `No relation type ${id}`);
       const next: RelationType = { ...existing, ...patch };
       if ('name' in patch) next.name = requireName(patch.name ?? '');
+      record();
       relationTypes = relationTypes.map((t) => (t.id === id ? next : t));
       emit({ kind: 'type-updated', id });
     },
@@ -211,12 +235,16 @@ export function createFakeModel(file?: MapFile | MapFileV1): CharacterMapModel {
           if (hasDuplicates(next)) {
             throw new ModelError('duplicate-link', 'Reassigning would create a duplicate link.');
           }
+          record();
           links = next;
           for (const link of using) emit({ kind: 'link-updated', id: link.id });
         } else {
+          record();
           links = links.filter((l) => l.typeId !== id);
           for (const link of using) emit({ kind: 'link-removed', id: link.id });
         }
+      } else {
+        record();
       }
       relationTypes = relationTypes.filter((t) => t.id !== id);
       emit({ kind: 'type-removed', id });
@@ -233,6 +261,7 @@ export function createFakeModel(file?: MapFile | MapFileV1): CharacterMapModel {
         summaryForward: input.summaryForward ?? '',
         summaryReverse: input.summaryReverse ?? '',
       };
+      record();
       links = [...links, link];
       emit({ kind: 'link-added', id: link.id });
       return link;
@@ -243,19 +272,45 @@ export function createFakeModel(file?: MapFile | MapFileV1): CharacterMapModel {
       if (!existing) throw new ModelError('missing-link', `No link ${id}`);
       const next: Link = { ...existing, ...patch };
       assertLinkAllowed(next.sourceId, next.targetId, next.typeId, next.directed, id);
+      record();
       links = links.map((l) => (l.id === id ? next : l));
       emit({ kind: 'link-updated', id });
     },
 
     removeLink(id) {
       if (!getLink(id)) throw new ModelError('missing-link', `No link ${id}`);
+      record();
       links = links.filter((l) => l.id !== id);
       emit({ kind: 'link-removed', id });
     },
 
     setCamera(state) {
+      // Camera changes never enter undo history (spec 003): no record().
       camera = { position: copyVec(state.position), target: copyVec(state.target) };
       emit({ kind: 'camera-changed' });
+    },
+
+    get canUndo() {
+      return past.length > 0;
+    },
+    get canRedo() {
+      return future.length > 0;
+    },
+    undo() {
+      const previous = past[past.length - 1];
+      if (!previous) return;
+      past = past.slice(0, -1);
+      future = [...future, snapshot()];
+      ({ characters, relationTypes, links } = previous);
+      emit({ kind: 'document-replaced' }); // camera untouched
+    },
+    redo() {
+      const next = future[future.length - 1];
+      if (!next) return;
+      future = future.slice(0, -1);
+      past = [...past, snapshot()];
+      ({ characters, relationTypes, links } = next);
+      emit({ kind: 'document-replaced' });
     },
 
     toFile(): MapFile {

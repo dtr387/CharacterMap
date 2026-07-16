@@ -167,4 +167,47 @@ describe('createFakeModel', () => {
     expect(reloaded.dirty).toBe(false);
     expect(reloaded.toFile()).toEqual(file);
   });
+
+  it('supports undo/redo so the UI harness can drive the toolbar', () => {
+    const model = createFakeModel();
+    expect(model.canUndo).toBe(false);
+    expect(model.canRedo).toBe(false);
+
+    const c = model.addCharacter({ name: 'Ada', position: pos });
+    expect(model.canUndo).toBe(true);
+
+    model.undo();
+    expect(model.getCharacter(c.id)).toBeUndefined();
+    expect(model.canUndo).toBe(false);
+    expect(model.canRedo).toBe(true);
+
+    model.redo();
+    expect(model.getCharacter(c.id)?.name).toBe('Ada');
+    expect(model.canRedo).toBe(false);
+  });
+
+  it('undo restores a character delete with its cascaded links, camera untouched', () => {
+    const { model, a, b } = withPair();
+    model.addLink({ sourceId: a, targetId: b, typeId: 'rt-friend', directed: false });
+    model.setCamera({ position: { x: 7, y: 7, z: 7 }, target: { x: 0, y: 0, z: 0 } });
+    const camera = model.camera;
+
+    model.removeCharacter(a);
+    expect(model.links).toHaveLength(0);
+    model.undo();
+    expect(model.getCharacter(a)).toBeDefined();
+    expect(model.linksFor(a)).toHaveLength(1);
+    expect(model.camera).toEqual(camera); // undo never touches the camera
+  });
+
+  it('a new mutation after undo truncates the redo tail', () => {
+    const model = createFakeModel();
+    model.addCharacter({ name: 'Ada', position: pos });
+    model.addCharacter({ name: 'Bel', position: pos });
+    model.undo();
+    expect(model.canRedo).toBe(true);
+    model.addCharacter({ name: 'Cy', position: pos });
+    expect(model.canRedo).toBe(false);
+    expect(model.characters.map((ch) => ch.name)).toEqual(['Ada', 'Cy']);
+  });
 });

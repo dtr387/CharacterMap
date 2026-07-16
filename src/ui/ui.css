@@ -68,6 +68,16 @@
   background: #2a2f3a;
 }
 
+.cm-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cm-btn:disabled:hover {
+  border-color: var(--cm-border);
+  background: var(--cm-bg-raised);
+}
+
 .cm-btn-primary {
   background: var(--cm-accent);
   border-color: var(--cm-accent);
