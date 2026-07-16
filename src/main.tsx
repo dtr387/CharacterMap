@@ -94,7 +94,9 @@ function mountAll(model: CharacterMapModel): void {
     },
   };
 
-  const ui = mountUI(hudEl, model, selection, host);
+  // The store doubles as the UI's read-only AutosaveStatusSource (spec 004):
+  // the App shows the one-time notice when auto-save goes inactive (FR-007).
+  const ui = mountUI(hudEl, model, selection, host, autosave);
   disposeUI = ui.dispose;
 
   const actions: SceneActions = {
