@@ -1,12 +1,28 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
-/** Shared modal chrome: backdrop + titled dialog. Backdrop click closes. */
+/**
+ * Shared modal chrome: backdrop + titled dialog. Backdrop click and Escape
+ * close (spec 003 §4). The Escape listener is bubble-phase on document so the
+ * star-controls popover — which listens in the capture phase and stops
+ * propagation — closes first when both are open.
+ */
 export function Modal(props: {
   title: string;
   onClose: () => void;
   wide?: boolean;
   children: ReactNode;
 }) {
+  const onCloseRef = useRef(props.onClose);
+  onCloseRef.current = props.onClose;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <div
       className="cm-modal-backdrop"
