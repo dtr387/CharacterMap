@@ -1,4 +1,4 @@
-import { useReducer, useRef } from 'react';
+import { useRef } from 'react';
 import type { CharacterMapModel } from '../model';
 import type { SelectionStore } from '../app/types';
 import type { UIHostActions } from './hostActions';
@@ -19,9 +19,9 @@ export function Toolbar(props: {
 }) {
   const { model, selection, host, onError } = props;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // markSaved() clears model.dirty without a model event, so nudge a re-render
-  // after Save to refresh the unsaved-changes indicator.
-  const [, bump] = useReducer((n: number) => n + 1, 0);
+  // markSaved() emits 'saved-state-changed' (spec 004), which reaches this
+  // component through the App's model-version subscription — the unsaved
+  // indicator refreshes without any manual re-render nudge.
 
   const confirmDiscard = () => !model.dirty || window.confirm(UNSAVED_WARNING);
 
@@ -68,7 +68,6 @@ export function Toolbar(props: {
     } catch (error) {
       onError(describeError(error));
     }
-    bump();
   };
 
   return (
