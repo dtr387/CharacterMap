@@ -466,6 +466,26 @@
   max-width: 70%;
 }
 
+/* ---- Auto-save notice (spec 004, FR-007) ---- */
+
+/* Same shape as the error banner, warning-toned, and offset below it so a
+   simultaneous error stays readable. Non-blocking: floats over the scene. */
+.cm-autosave-notice {
+  pointer-events: auto;
+  position: absolute;
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #37311f;
+  border: 1px solid #d9a441;
+  border-radius: 8px;
+  padding: 8px 12px;
+  max-width: 70%;
+}
+
 /* ---- Modals ---- */
 
 .cm-modal-backdrop {

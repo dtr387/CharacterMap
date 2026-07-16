@@ -85,8 +85,8 @@ Single-project layout at repo root: `src/model/`, `src/app/`, `src/ui/`, `src/ma
 
 - [x] T015 [US3] Add status tracking to src/app/autosave.ts: `status` flips to `'inactive'` on DB-open or write failure and back to `'active'` on a later successful write; `subscribeStatus` fires on every transition; a failed write never throws into the caller and never touches the in-memory model (FR-005, FR-007) — depends on T007
 - [x] T016 [P] [US3] Extend src/app/autosave.test.ts with injected failing IndexedDB factories: open-failure → `load()` returns `unavailable` + status `inactive`; write-failure mid-session → `inactive`, model untouched, no exception; subsequent success → `active` (US3 scenario 3) — depends on T015
-- [ ] T017 [US3] Implement the one-time dismissible notice in src/ui/App.tsx driven by the `AutosaveStatusSource` prop from T005: shown only on the session's **first** `active→inactive` transition, non-blocking, dismissible, copy recommends exporting to a file; never re-shown; recovery is silent (FR-007, SC-005) — depends on T005
-- [ ] T018 [P] [US3] Add jsdom component test src/ui/App.autosave.test.tsx (per-file jsdom opt-in, constitution testing convention): notice appears once on transition, is dismissible, does not block other UI, absent entirely when no status source is passed — depends on T017
+- [x] T017 [US3] Implement the one-time dismissible notice in src/ui/App.tsx driven by the `AutosaveStatusSource` prop from T005: shown only on the session's **first** `active→inactive` transition, non-blocking, dismissible, copy recommends exporting to a file; never re-shown; recovery is silent (FR-007, SC-005) — depends on T005
+- [x] T018 [P] [US3] Add jsdom component test src/ui/App.autosave.test.tsx (per-file jsdom opt-in, constitution testing convention): notice appears once on transition, is dismissible, does not block other UI, absent entirely when no status source is passed — depends on T017
 - [ ] T019 [US3] Pass the store as the `AutosaveStatusSource` to `mountUI` in src/main.tsx, then run quickstart.md E2E-3 via the `verify` skill — depends on T015, T017
 
 **Checkpoint**: All three user stories independently verified
