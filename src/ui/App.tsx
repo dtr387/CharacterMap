@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CharacterMapModel, Vec3 } from '../model';
 import type { SelectionStore } from '../app/types';
 import type { UIHostActions } from './hostActions';
+import type { AutosaveStatusSource } from './mountUI';
 import { type ModelVersionStore, type ValueStore, useModelVersion, useSelection, useValueStore } from './stores';
 import { Toolbar } from './Toolbar';
 import { SidePanel } from './SidePanel';
@@ -43,6 +44,9 @@ export function App(props: {
   modelStore: ModelVersionStore;
   /** Pending new-character prompt position, fed by UIController. */
   promptStore: ValueStore<Vec3 | null>;
+  /** Auto-save health for the one-time inactive notice (spec 004); absent in
+   * hosts without auto-save (dev harness), where the UI renders as before. */
+  autosave?: AutosaveStatusSource;
 }) {
   const { model, selection, host, promptStore } = props;
   useModelVersion(props.modelStore); // re-render on every model change
