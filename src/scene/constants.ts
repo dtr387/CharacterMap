@@ -48,6 +48,15 @@ export const ARROW_RADIUS = 0.09;
 export const GLOW_BASE_SIZE = 3.6;
 export const GLOW_OPACITY = 0.85;
 
+/**
+ * Camera focus flight (spec 003, search & focus): eased flight duration and
+ * the clamp applied to the current camera-to-target distance so the focused
+ * star lands at a comfortable reading distance.
+ */
+export const FOCUS_FLIGHT_MS = 500;
+export const FOCUS_DISTANCE_MIN = 5;
+export const FOCUS_DISTANCE_MAX = 16;
+
 /** Background starfield: point count and shell radii (far outside the working volume). */
 export const STARFIELD_COUNT = 2400;
 export const STARFIELD_RADIUS_MIN = 350;

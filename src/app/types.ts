@@ -32,17 +32,36 @@ export interface SceneActions {
 }
 
 /**
+ * Imperative handle the scene returns so other layers can drive the camera
+ * (spec 003, "Character search & focus"). Resolves spec 001 integration's
+ * deferred "programmatic camera moves" question: the scene still ignores raw
+ * 'camera-changed' model events; programmatic moves arrive through this
+ * controller instead.
+ */
+export interface SceneController {
+  /**
+   * Fly the camera smoothly (~0.5s, eased) so the character's star ends up
+   * centered at a comfortable reading distance, keeping the current view
+   * direction. A user orbit/drag during the flight cancels it; on flight end
+   * the final camera state persists via model.setCamera. Unknown ids are a
+   * safe no-op.
+   */
+  focusCharacter(id: CharacterId): void;
+}
+
+/**
  * Contract implemented by src/scene (feat/scene).
  * Mounts the Three.js canvas into `container`, renders the model, keeps the
  * scene in sync via model.subscribe, highlights the current selection, and
- * reports clicks by calling selection.set. Returns a dispose function.
+ * reports clicks by calling selection.set. Returns the camera controller
+ * plus a dispose function.
  */
 export type MountScene = (
   container: HTMLElement,
   model: CharacterMapModel,
   selection: SelectionStore,
   actions: SceneActions,
-) => () => void;
+) => { controller: SceneController; dispose: () => void };
 
 /** Imperative handle the UI returns so other layers can trigger UI flows. */
 export interface UIController {

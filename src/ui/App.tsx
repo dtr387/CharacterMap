@@ -104,7 +104,7 @@ export function App(props: {
           </button>
         </div>
       )}
-      <SidePanel model={model} selection={selection} current={current} />
+      <SidePanel model={model} selection={selection} current={current} host={host} />
       {typesOpen && <RelationTypesModal model={model} onClose={() => setTypesOpen(false)} />}
       {promptPosition && (
         <NamePromptModal onConfirm={handlePromptConfirm} onCancel={() => promptStore.set(null)} />

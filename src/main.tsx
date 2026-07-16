@@ -18,7 +18,7 @@ import {
   type CharacterMapModel,
 } from './model';
 import { createSelectionStore } from './app/selection';
-import type { SceneActions } from './app/types';
+import type { SceneActions, SceneController } from './app/types';
 import { mountScene } from './scene';
 import { mountUI, type UIHostActions } from './ui';
 import './app/app.css';
@@ -57,6 +57,14 @@ let disposeScene: (() => void) | null = null;
 let disposeUI: (() => void) | null = null;
 
 function mountAll(model: CharacterMapModel): void {
+  // Late-bound scene controller: the UI mounts before the scene (the scene's
+  // create-character intent needs the UI controller), so the controller does
+  // not exist yet when `host` is built. The host closure reads this ref at
+  // call time; it is assigned right after mountScene returns below. A focus
+  // request in the gap (impossible via the UI, which only calls it from a
+  // user gesture) would be a safe no-op.
+  let sceneController: SceneController | null = null;
+
   const host: UIHostActions = {
     replaceDocument(file) {
       // Validate synchronously so the UI's error banner catches bad files and
@@ -71,15 +79,13 @@ function mountAll(model: CharacterMapModel): void {
         mountAll(next);
       }, 0);
     },
+    focusCharacter(id) {
+      sceneController?.focusCharacter(id);
+    },
   };
 
   const ui = mountUI(hudEl, model, selection, host);
   disposeUI = ui.dispose;
-
-  if (import.meta.env.DEV) {
-    // Dev-server-only handle for scripted verification (stripped from builds).
-    (window as unknown as Record<string, unknown>).cm = { model, selection, controller: ui.controller };
-  }
 
   const actions: SceneActions = {
     requestCreateCharacter(position) {
@@ -89,7 +95,19 @@ function mountAll(model: CharacterMapModel): void {
       createLinkWithDefaults(model, sourceId, targetId);
     },
   };
-  disposeScene = mountScene(sceneEl, model, selection, actions);
+  const scene = mountScene(sceneEl, model, selection, actions);
+  sceneController = scene.controller;
+  disposeScene = scene.dispose;
+
+  if (import.meta.env.DEV) {
+    // Dev-server-only handle for scripted verification (stripped from builds).
+    (window as unknown as Record<string, unknown>).cm = {
+      model,
+      selection,
+      controller: ui.controller,
+      sceneController: scene.controller,
+    };
+  }
 }
 
 mountAll(createEmptyMap());
