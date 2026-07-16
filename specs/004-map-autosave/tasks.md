@@ -23,7 +23,7 @@ Single-project layout at repo root: `src/model/`, `src/app/`, `src/ui/`, `src/ma
 
 **Purpose**: Dependencies needed by every later phase
 
-- [ ] T001 Add `fake-indexeddb` as a dev-dependency in package.json and verify a trivial node-env Vitest can `import 'fake-indexeddb'` and open a DB (research.md R4)
+- [x] T001 Add `fake-indexeddb` as a dev-dependency in package.json and verify a trivial node-env Vitest can `import 'fake-indexeddb'` and open a DB (research.md R4)
 
 ---
 
