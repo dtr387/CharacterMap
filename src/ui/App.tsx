@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CharacterMapModel, Vec3 } from '../model';
 import type { SelectionStore } from '../app/types';
 import type { UIHostActions } from './hostActions';
@@ -8,6 +8,19 @@ import { SidePanel } from './SidePanel';
 import { NamePromptModal } from './NamePromptModal';
 import { RelationTypesModal } from './RelationTypesModal';
 import { describeError } from './errors';
+import { performRedo, performUndo } from './undoRedo';
+
+/**
+ * Undo/redo shortcuts must not fire while the user is editing text — the
+ * browser's native text-editing undo applies there (spec 003).
+ */
+function isTextEntryFocused(): boolean {
+  const el = document.activeElement as HTMLElement | null;
+  if (!el) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
 
 /**
  * Toolbar "Add character" spawns at the orbit target, nudged sideways while a
@@ -38,6 +51,29 @@ export function App(props: {
 
   const [banner, setBanner] = useState<string | null>(null);
   const [typesOpen, setTypesOpen] = useState(false);
+
+  // Global undo/redo shortcuts (spec 003): Cmd/Ctrl+Z undo,
+  // Shift+Cmd/Ctrl+Z and Ctrl+Y redo. Ignored while typing in a text field so
+  // native text-editing undo keeps working there.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isTextEntryFocused()) return;
+      const mod = event.metaKey || event.ctrlKey;
+      if (!mod) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) performRedo(model, selection);
+        else performUndo(model, selection);
+      } else if (key === 'y' && event.ctrlKey && !event.metaKey) {
+        // Ctrl+Y is the Windows redo idiom (never Cmd+Y = Safari history).
+        event.preventDefault();
+        performRedo(model, selection);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [model, selection]);
 
   const handlePromptConfirm = (name: string) => {
     if (!promptPosition) return;

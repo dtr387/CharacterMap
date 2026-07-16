@@ -4,6 +4,7 @@ import type { SelectionStore } from '../app/types';
 import type { UIHostActions } from './hostActions';
 import { describeError } from './errors';
 import { parseMapFile, saveMapToDownload } from './persistence';
+import { performRedo, performUndo } from './undoRedo';
 
 const UNSAVED_WARNING = 'You have unsaved changes. Discard them?';
 
@@ -81,6 +82,23 @@ export function Toolbar(props: {
       </button>
       <button className="cm-btn" onClick={handleSave} title={model.dirty ? 'Unsaved changes' : 'Saved'}>
         Save{model.dirty ? ' •' : ''}
+      </button>
+      <span className="cm-toolbar-sep" />
+      <button
+        className="cm-btn"
+        onClick={() => performUndo(model, selection)}
+        disabled={!model.canUndo}
+        title="Undo (Ctrl/Cmd+Z)"
+      >
+        Undo
+      </button>
+      <button
+        className="cm-btn"
+        onClick={() => performRedo(model, selection)}
+        disabled={!model.canRedo}
+        title="Redo (Shift+Ctrl/Cmd+Z, Ctrl+Y)"
+      >
+        Redo
       </button>
       <span className="cm-toolbar-sep" />
       <button className="cm-btn" onClick={props.onAddCharacter}>
