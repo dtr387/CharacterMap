@@ -3,13 +3,16 @@
  *
  *   - <4px pointer travel = click: select node / link, or clear on empty space
  *     (clear is deferred briefly so a double-click can cancel it).
- *   - drag from a node's card body = move the node on its camera-facing plane
- *     (live visual update; model.updateCharacter written on release).
- *   - drag from the hover-revealed link handle = rubber-band link line; release
- *     over another node calls actions.requestCreateLink, anything else cancels.
+ *   - drag from a node's card interior = move the node on its camera-facing
+ *     plane (live visual update; model.updateCharacter written on release).
+ *   - drag from the card's border zone (flared while hovered, spec 003) =
+ *     rubber-band link line; release over another node calls
+ *     actions.requestCreateLink, anything else cancels.
  *   - double-click empty space = actions.requestCreateCharacter at the point on
  *     the camera-facing plane through the current orbit target.
  *   - left-drag from empty space / a link falls through to OrbitControls.
+ *   - while the movement gizmo owns the pointer (deps.isGizmoActive), every
+ *     gesture and hover here stands down (spec 003, Movement gizmo).
  *
  * The pointerdown listener is registered in the capture phase so that node
  * gestures can disable OrbitControls before it sees the event.
@@ -36,7 +39,7 @@ import type { NodeManager } from './nodes';
 
 type PendingSource =
   | { kind: 'card'; characterId: CharacterId }
-  | { kind: 'handle'; characterId: CharacterId }
+  | { kind: 'border'; characterId: CharacterId }
   | { kind: 'link'; linkId: LinkId }
   | { kind: 'empty' };
 
@@ -57,6 +60,8 @@ export interface InteractionDeps {
   model: CharacterMapModel;
   selection: SelectionStore;
   actions: SceneActions;
+  /** True while the movement gizmo is hovered or dragging (spec 003). */
+  isGizmoActive: () => boolean;
 }
 
 export class InteractionController {
@@ -96,6 +101,16 @@ export class InteractionController {
     this.disposers.length = 0;
   }
 
+  /**
+   * True while a node/link gesture owns the pointer (OrbitControls disabled by
+   * this controller). The gizmo consults this before re-enabling orbit so a
+   * gizmo drag-end can never re-enable it mid-node-drag.
+   */
+  get gestureActive(): boolean {
+    const mode = this.state.mode;
+    return mode === 'pending' || mode === 'move-node' || mode === 'link-drag';
+  }
+
   // ---- picking --------------------------------------------------------------
 
   private updateRayFromEvent(e: MouseEvent): void {
@@ -107,18 +122,24 @@ export class InteractionController {
     this.raycaster.setFromCamera(this.ndc, this.deps.camera);
   }
 
-  private pickHandle(): CharacterId | null {
-    const hovered = this.deps.nodes.hovered;
-    if (!hovered) return null;
-    const hit = this.deps.nodes.handleHitMesh(hovered);
-    if (!hit) return null;
-    return this.raycaster.intersectObject(hit, false).length > 0 ? hovered : null;
+  /**
+   * Nearest node zone under the pointer: 'border' (link-drag affordance) or
+   * 'card' (interior). One combined raycast so depth ordering between
+   * overlapping stars stays correct; a node's own border frame sits slightly
+   * in front of its card, so it wins where the two overlap.
+   */
+  private pickNodeZone(): { kind: 'card' | 'border'; characterId: CharacterId } | null {
+    const targets = [...this.deps.nodes.borderMeshes(), ...this.deps.nodes.cardMeshes()];
+    const first = this.raycaster.intersectObjects(targets, false)[0];
+    if (!first) return null;
+    const kind = first.object.userData['kind'] as 'card' | 'border' | undefined;
+    const characterId = first.object.userData['characterId'] as CharacterId | undefined;
+    return kind && characterId ? { kind, characterId } : null;
   }
 
+  /** Any node under the pointer (border zone included, e.g. as a drop target). */
   private pickNode(): CharacterId | null {
-    const hits = this.raycaster.intersectObjects(this.deps.nodes.cardMeshes(), false);
-    const first = hits[0];
-    return first ? ((first.object.userData['characterId'] as CharacterId) ?? null) : null;
+    return this.pickNodeZone()?.characterId ?? null;
   }
 
   private pickLink(): LinkId | null {
@@ -143,24 +164,22 @@ export class InteractionController {
 
   private onPointerDown(e: PointerEvent): void {
     if (e.button !== 0) return; // middle/right stay with OrbitControls
+    if (this.deps.isGizmoActive()) return; // TransformControls owns this gesture
     this.cancelPendingClear();
     if (this.state.mode !== 'idle') return;
 
     this.updateRayFromEvent(e);
-    const handleId = this.pickHandle();
-    const nodeId = handleId ? null : this.pickNode();
+    const zone = this.pickNodeZone();
 
     let source: PendingSource;
-    if (handleId) {
-      source = { kind: 'handle', characterId: handleId };
-    } else if (nodeId) {
-      source = { kind: 'card', characterId: nodeId };
+    if (zone) {
+      source = { kind: zone.kind, characterId: zone.characterId };
     } else {
       const linkId = this.pickLink();
       source = linkId ? { kind: 'link', linkId } : { kind: 'empty' };
     }
 
-    if (source.kind === 'card' || source.kind === 'handle') {
+    if (source.kind === 'card' || source.kind === 'border') {
       // Keep OrbitControls from seeing this gesture (we run in capture phase).
       this.deps.controls.enabled = false;
       this.deps.dom.setPointerCapture(e.pointerId);
@@ -222,7 +241,7 @@ export class InteractionController {
         this.state = { mode: 'move-node', characterId: source.characterId, plane, grabOffset };
         return;
       }
-      case 'handle': {
+      case 'border': {
         const pos = this.deps.nodes.positionOf(source.characterId);
         if (!pos) {
           this.state = { mode: 'idle' };
@@ -281,7 +300,7 @@ export class InteractionController {
   private handleClick(source: PendingSource, e: PointerEvent): void {
     switch (source.kind) {
       case 'card':
-      case 'handle':
+      case 'border':
         this.lastEmptyClick = null;
         this.deps.selection.set({ kind: 'character', id: source.characterId });
         break;
@@ -337,17 +356,19 @@ export class InteractionController {
   // ---- hover ----------------------------------------------------------------
 
   private updateHover(e: MouseEvent): void {
-    this.updateRayFromEvent(e);
-    const handleId = this.pickHandle();
-    if (handleId) {
-      this.setHover(handleId, null);
-      this.setCursor('crosshair');
+    if (this.deps.isGizmoActive()) {
+      // Gizmo parts must never flare borders or restyle the cursor (spec 003).
+      this.setHover(null, null);
+      this.setCursor('');
       return;
     }
-    const nodeId = this.pickNode();
-    if (nodeId) {
-      this.setHover(nodeId, null);
-      this.setCursor('grab');
+    this.updateRayFromEvent(e);
+    const zone = this.pickNodeZone();
+    if (zone) {
+      // Hovering anywhere on the star flares its border; the cursor tells the
+      // two zones apart: crosshair = draw a link, grab = move the node.
+      this.setHover(zone.characterId, null);
+      this.setCursor(zone.kind === 'border' ? 'crosshair' : 'grab');
       return;
     }
     const linkId = this.pickLink();

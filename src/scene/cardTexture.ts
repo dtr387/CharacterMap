@@ -7,7 +7,6 @@
 import {
   CARD_BORDER_DEFAULT,
   CARD_BORDER_DROP_TARGET,
-  CARD_BORDER_HOVER,
   CARD_BORDER_SELECTED,
   CARD_TEX_H,
   CARD_TEX_W,
@@ -131,18 +130,30 @@ export function drawCard(
   ctx.fillText(ellipsize(ctx, name, w - 24), w / 2, PICTURE_H + (h - PICTURE_H) / 2 + 2);
   ctx.restore();
 
-  // Border on top; priority: drop target > selected > hover > default.
+  // Border on top; priority: drop target > hover flare > selected > default.
+  // Hover outranks selected (spec 003): the flared border is the link-drag
+  // affordance, so it must read clearly even on the selected card (whose
+  // selection is still evident from the open editor panel).
   let borderColor = CARD_BORDER_DEFAULT;
   let borderWidth = 5;
+  let flare = false;
   if (state.dropTarget) {
     borderColor = CARD_BORDER_DROP_TARGET;
     borderWidth = 12;
+  } else if (state.hovered) {
+    // Flare (spec 003): visibly thicker outline in the character's effective
+    // glow color, brightened by a same-color shadow bloom on both sides.
+    borderColor = glowColor;
+    borderWidth = 16;
+    flare = true;
   } else if (state.selected) {
     borderColor = CARD_BORDER_SELECTED;
     borderWidth = 10;
-  } else if (state.hovered) {
-    borderColor = CARD_BORDER_HOVER;
-    borderWidth = 8;
+  }
+  ctx.save();
+  if (flare) {
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur = 22;
   }
   ctx.strokeStyle = borderColor;
   ctx.lineWidth = borderWidth;
@@ -155,4 +166,12 @@ export function drawCard(
     Math.max(4, CORNER_RADIUS - borderWidth / 2),
   );
   ctx.stroke();
+  if (flare) {
+    // Second pass: a thin bright core line over the bloom so the flare pops.
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+  ctx.restore();
 }

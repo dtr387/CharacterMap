@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   effectiveGlowColor,
   GLOW_SIZE_DEFAULT,
@@ -76,11 +76,50 @@ export function CharacterEditor(props: {
     selection.set({ kind: 'none' });
   };
 
+  // Star controls popover (spec 003 §4), anchored to the header swatch.
+  // Closes on outside click and Escape; the Escape listener runs in the
+  // capture phase and stops propagation so it wins over any open modal's
+  // bubble-phase Escape handler (popover first, then modals).
+  const [starMenuOpen, setStarMenuOpen] = useState(false);
+  const starAreaRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!starMenuOpen) return;
+    const onPointerDown = (e: MouseEvent): void => {
+      const area = starAreaRef.current;
+      if (area && e.target instanceof Node && !area.contains(e.target)) setStarMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setStarMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown, { capture: true });
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown, { capture: true });
+    };
+  }, [starMenuOpen]);
+
   const links = model.linksFor(character.id);
 
   return (
     <div className="cm-editor">
-      <h2 className="cm-panel-title">Character</h2>
+      <div className="cm-editor-header" ref={starAreaRef}>
+        <h2 className="cm-panel-title">Character</h2>
+        {/* Native color input: clicking the swatch opens the OS picker AND the
+            star controls popover; picker changes write to the model live. */}
+        <input
+          type="color"
+          className="cm-header-swatch"
+          title="Star color — click to pick and open star controls"
+          aria-label="Star color and controls"
+          value={effectiveGlowColor(character)}
+          onClick={() => setStarMenuOpen(true)}
+          onChange={(e) => model.updateCharacter(character.id, { glowColor: e.target.value })}
+        />
+        {starMenuOpen && <StarControlsMenu model={model} character={character} />}
+      </div>
 
       <label className="cm-field">
         <span>Name</span>
@@ -135,65 +174,10 @@ export function CharacterEditor(props: {
         {pictureError && <p className="cm-inline-error">{pictureError}</p>}
       </div>
 
-      {/* Star (spec 002): glow color/size + whole-star size. React's onChange
-          on color/range inputs is the native 'input' event, so drags and
-          picker moves write to the model live. */}
-      <div className="cm-field">
-        <span>
-          Star{' '}
-          <span className={character.glowColor ? 'cm-glow-badge' : 'cm-glow-badge cm-glow-badge-auto'}>
-            {character.glowColor ? 'Custom color' : 'Auto color'}
-          </span>
-        </span>
-        <div className="cm-star-row">
-          <input
-            type="color"
-            className="cm-glow-swatch"
-            title="Glow color (click to pick)"
-            value={effectiveGlowColor(character)}
-            onChange={(e) => model.updateCharacter(character.id, { glowColor: e.target.value })}
-          />
-          <label className="cm-star-slider">
-            <span>Glow size ×{(character.glowSize ?? GLOW_SIZE_DEFAULT).toFixed(2)}</span>
-            <input
-              type="range"
-              min={GLOW_SIZE_MIN}
-              max={GLOW_SIZE_MAX}
-              step={0.05}
-              value={character.glowSize ?? GLOW_SIZE_DEFAULT}
-              onChange={(e) =>
-                model.updateCharacter(character.id, { glowSize: Number(e.target.value) })
-              }
-            />
-          </label>
-          <button
-            className="cm-btn"
-            disabled={character.glowColor === undefined}
-            title="Clear the custom color and return to the automatic hue"
-            onClick={() => model.updateCharacter(character.id, { glowColor: undefined })}
-          >
-            Auto
-          </button>
-        </div>
-        <label className="cm-star-slider">
-          <span>Star size ×{(character.starSize ?? STAR_SIZE_DEFAULT).toFixed(2)}</span>
-          <input
-            type="range"
-            min={STAR_SIZE_MIN}
-            max={STAR_SIZE_MAX}
-            step={0.05}
-            value={character.starSize ?? STAR_SIZE_DEFAULT}
-            onChange={(e) =>
-              model.updateCharacter(character.id, { starSize: Number(e.target.value) })
-            }
-          />
-        </label>
-      </div>
-
       <div className="cm-field">
         <span>Relations</span>
         {links.length === 0 ? (
-          <p className="cm-muted">No relations yet. Drag from this node's link handle to another node.</p>
+          <p className="cm-muted">No relations yet. Drag from this card's border to another character.</p>
         ) : (
           <ul className="cm-relations">
             {links.map((link) => (
@@ -206,6 +190,90 @@ export function CharacterEditor(props: {
       <div className="cm-editor-footer">
         <button className="cm-btn cm-btn-danger" onClick={handleDelete}>
           Delete character
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Star controls popover (spec 003 §4): color picker + Default (color) button,
+ * glow-size and star-size sliders each with a reset-to-default control, and
+ * the custom-vs-default color indication. Every control writes to the model
+ * live via updateCharacter (React's onChange on color/range inputs is the
+ * native 'input' event, so drags and picker moves apply immediately).
+ */
+function StarControlsMenu(props: { model: CharacterMapModel; character: Character }) {
+  const { model, character } = props;
+  const glowSize = character.glowSize ?? GLOW_SIZE_DEFAULT;
+  const starSize = character.starSize ?? STAR_SIZE_DEFAULT;
+
+  return (
+    <div className="cm-star-popover" role="dialog" aria-label="Star controls">
+      <div className="cm-star-popover-row">
+        <input
+          type="color"
+          className="cm-glow-swatch"
+          title="Star color (click to pick)"
+          value={effectiveGlowColor(character)}
+          onChange={(e) => model.updateCharacter(character.id, { glowColor: e.target.value })}
+        />
+        <span className={character.glowColor ? 'cm-glow-badge' : 'cm-glow-badge cm-glow-badge-auto'}>
+          {character.glowColor ? 'Custom color' : 'Default color'}
+        </span>
+        <button
+          className="cm-btn"
+          disabled={character.glowColor === undefined}
+          title="Clear the custom color and return to the default hue"
+          onClick={() => model.updateCharacter(character.id, { glowColor: undefined })}
+        >
+          Default
+        </button>
+      </div>
+
+      <div className="cm-star-popover-row">
+        <label className="cm-star-slider">
+          <span>Glow size ×{glowSize.toFixed(2)}</span>
+          <input
+            type="range"
+            min={GLOW_SIZE_MIN}
+            max={GLOW_SIZE_MAX}
+            step={0.05}
+            value={glowSize}
+            onChange={(e) => model.updateCharacter(character.id, { glowSize: Number(e.target.value) })}
+          />
+        </label>
+        <button
+          className="cm-btn cm-star-reset"
+          disabled={glowSize === GLOW_SIZE_DEFAULT}
+          title="Reset glow size to default"
+          aria-label="Reset glow size to default"
+          onClick={() => model.updateCharacter(character.id, { glowSize: undefined })}
+        >
+          ↺
+        </button>
+      </div>
+
+      <div className="cm-star-popover-row">
+        <label className="cm-star-slider">
+          <span>Star size ×{starSize.toFixed(2)}</span>
+          <input
+            type="range"
+            min={STAR_SIZE_MIN}
+            max={STAR_SIZE_MAX}
+            step={0.05}
+            value={starSize}
+            onChange={(e) => model.updateCharacter(character.id, { starSize: Number(e.target.value) })}
+          />
+        </label>
+        <button
+          className="cm-btn cm-star-reset"
+          disabled={starSize === STAR_SIZE_DEFAULT}
+          title="Reset star size to default"
+          aria-label="Reset star size to default"
+          onClick={() => model.updateCharacter(character.id, { starSize: undefined })}
+        >
+          ↺
         </button>
       </div>
     </div>
