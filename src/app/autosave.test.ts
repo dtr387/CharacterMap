@@ -222,6 +222,74 @@ describe('document replacement (US2, FR-004)', () => {
   });
 });
 
+describe('failure handling and recovery (US3, FR-005/FR-007)', () => {
+  /** A factory whose open() always fails — storage genuinely unusable. */
+  const failingFactory = () =>
+    ({
+      open() {
+        throw new Error('storage unavailable');
+      },
+    }) as unknown as IDBFactory;
+
+  it('open failure: load() resolves unavailable and status flips inactive', async () => {
+    globals.indexedDB = failingFactory();
+    const store = createAutosaveStore();
+    const statuses: AutosaveStatus[] = [];
+    store.subscribeStatus((s) => statuses.push(s));
+    await expect(store.load()).resolves.toEqual({ kind: 'unavailable' });
+    expect(store.status).toBe('inactive');
+    expect(statuses).toEqual(['inactive']);
+  });
+
+  it('write failure mid-session: inactive, model untouched, no exception; recovery flips back (US3 sc.3)', async () => {
+    const store = createAutosaveStore();
+    const statuses: AutosaveStatus[] = [];
+    store.subscribeStatus((s) => statuses.push(s));
+    const model = createEmptyMap();
+    store.attach(model);
+    await settle();
+    expect(store.status).toBe('active');
+
+    const workingFactory = globals.indexedDB!;
+    globals.indexedDB = failingFactory(); // storage breaks mid-session
+    model.addCharacter({ name: 'Alice', position: { x: 0, y: 0, z: 0 } }); // must not throw
+    const beforeFailure = model.toFile();
+    vi.advanceTimersByTime(1000);
+    await settle();
+    expect(store.status).toBe('inactive');
+    expect(model.toFile()).toEqual(beforeFailure); // in-memory map untouched (FR-005)
+    expect(model.dirty).toBe(true);
+
+    globals.indexedDB = workingFactory; // condition clears
+    model.addCharacter({ name: 'Bob', position: { x: 1, y: 0, z: 0 } });
+    vi.advanceTimersByTime(1000);
+    await settle();
+    expect(store.status).toBe('active'); // protection resumed without user action
+    expect(statuses).toEqual(['inactive', 'active']); // one event per transition
+    const record = (await readStored()) as { file: { characters: { name: string }[] } };
+    expect(record.file.characters.map((c) => c.name)).toEqual(['Alice', 'Bob']);
+    store.detach();
+  });
+
+  it('repeated write failures emit no duplicate status transitions', async () => {
+    const store = createAutosaveStore();
+    const statuses: AutosaveStatus[] = [];
+    store.subscribeStatus((s) => statuses.push(s));
+    const model = createEmptyMap();
+    globals.indexedDB = failingFactory();
+    store.attach(model); // attach snapshot fails
+    await settle();
+    model.addCharacter({ name: 'Alice', position: { x: 0, y: 0, z: 0 } });
+    vi.advanceTimersByTime(1000);
+    await settle();
+    model.addCharacter({ name: 'Bob', position: { x: 1, y: 0, z: 0 } });
+    vi.advanceTimersByTime(1000);
+    await settle();
+    expect(statuses).toEqual(['inactive']); // fired once, not per failed write
+    store.detach();
+  });
+});
+
 describe('load()', () => {
   it('returns empty on a fresh browser profile', async () => {
     const store = createAutosaveStore();
