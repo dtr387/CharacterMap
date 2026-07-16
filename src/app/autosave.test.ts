@@ -32,10 +32,15 @@ afterEach(() => {
   delete globals.indexedDB;
 });
 
+/** node's setImmediate — absent from the DOM lib types this project compiles
+ * against, but present in the vitest node runtime. Real macrotask turns that
+ * fake-indexeddb's internal queue runs on while setTimeout is faked. */
+declare function setImmediate(callback: () => void): unknown;
+
 /** Let fake-indexeddb's real-setImmediate queue drain. */
 async function settle(): Promise<void> {
   for (let i = 0; i < 25; i++) {
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(() => resolve(undefined)));
   }
 }
 
@@ -78,15 +83,6 @@ async function putStored(value: unknown): Promise<void> {
   } finally {
     db.close();
   }
-}
-
-/** A factory whose open() always fails — storage genuinely unusable. */
-function failingFactory(): IDBFactory {
-  return {
-    open() {
-      throw new Error('storage unavailable');
-    },
-  } as unknown as IDBFactory;
 }
 
 function makeDirtyModel() {
@@ -181,6 +177,48 @@ describe('attach and debounced writes', () => {
     record = (await readStored()) as { dirty: boolean };
     expect(record.dirty).toBe(false);
     store.detach();
+  });
+});
+
+describe('document replacement (US2, FR-004)', () => {
+  it('attach(newModel) immediately overwrites the stored record even when clean', async () => {
+    const store = createAutosaveStore();
+    const oldModel = makeDirtyModel();
+    store.attach(oldModel);
+    await settle();
+    let record = (await readStored()) as { file: { characters: unknown[] }; dirty: boolean };
+    expect(record.file.characters).toHaveLength(1);
+
+    const newModel = createEmptyMap(); // "New map": clean, will emit no events
+    store.attach(newModel); // implicit detach of oldModel
+    await settle();
+    record = (await readStored()) as { file: { characters: unknown[] }; dirty: boolean };
+    expect(record.file).toEqual(newModel.toFile());
+    expect(record.file.characters).toEqual([]);
+    expect(record.dirty).toBe(false);
+    store.detach();
+  });
+
+  it("detach() cancels the old model's pending debounced write for good", async () => {
+    const store = createAutosaveStore();
+    const model = createEmptyMap();
+    store.attach(model);
+    await settle();
+
+    model.addCharacter({ name: 'Alice', position: { x: 0, y: 0, z: 0 } });
+    store.detach(); // pending ~1s write must never land
+    vi.advanceTimersByTime(5000);
+    await settle();
+    const record = (await readStored()) as { file: { characters: unknown[] } };
+    expect(record.file.characters).toEqual([]); // still the attach-time snapshot
+
+    // The detached model keeps emitting without effect.
+    model.addCharacter({ name: 'Bob', position: { x: 1, y: 0, z: 0 } });
+    vi.advanceTimersByTime(5000);
+    await settle();
+    expect(((await readStored()) as { file: { characters: unknown[] } }).file.characters).toEqual(
+      [],
+    );
   });
 });
 

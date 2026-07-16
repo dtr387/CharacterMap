@@ -67,8 +67,8 @@ Single-project layout at repo root: `src/model/`, `src/app/`, `src/ui/`, `src/ma
 
 ### Implementation for User Story 2
 
-- [ ] T012 [US2] Wire document-swap tracking into src/main.tsx `replaceDocument`: `store.detach()` before disposing scene/UI, and rely on `mountAll` re-attaching the new instance so the attach-snapshot repoints the session (FR-004) even though a fresh/loaded map is not dirty — depends on T009
-- [ ] T013 [P] [US2] Extend src/app/autosave.test.ts: `attach(newModel)` immediately overwrites the stored record even when the model is clean; a pending debounced write for the old model is cancelled by `detach()` and never lands afterwards — depends on T007
+- [x] T012 [US2] Wire document-swap tracking into src/main.tsx `replaceDocument`: `store.detach()` before disposing scene/UI, and rely on `mountAll` re-attaching the new instance so the attach-snapshot repoints the session (FR-004) even though a fresh/loaded map is not dirty — depends on T009
+- [x] T013 [P] [US2] Extend src/app/autosave.test.ts: `attach(newModel)` immediately overwrites the stored record even when the model is clean; a pending debounced write for the old model is cancelled by `detach()` and never lands afterwards — depends on T007
 - [ ] T014 [US2] Run quickstart.md E2E-2 (all three scenarios incl. the cancel path) via the `verify` skill — depends on T012, T013
 
 **Checkpoint**: US1 + US2 both pass their walks

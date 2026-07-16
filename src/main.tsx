@@ -78,6 +78,11 @@ function mountAll(model: CharacterMapModel): void {
       // …then defer the swap so the React root is never unmounted from inside
       // its own event handler (same pattern as the UI dev harness).
       setTimeout(() => {
+        // Stop tracking the outgoing document before teardown; mountAll
+        // re-attaches the new one, whose immediate snapshot repoints the
+        // preserved session (spec 004, FR-004) — the confirmed warning was
+        // the point of no return, so no backup of the old map is kept.
+        autosave.detach();
         disposeScene?.();
         disposeUI?.();
         selection.set({ kind: 'none' });
