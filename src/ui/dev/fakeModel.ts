@@ -65,9 +65,13 @@ export function createFakeModel(file?: MapFile | MapFileV1): CharacterMapModel {
   let dirty = false;
 
   const listeners = new Set<ModelListener>();
+  /** Notify without touching the dirty flag (saved-state-changed, spec 004). */
+  const notify = (event: ModelEvent) => {
+    for (const listener of [...listeners]) listener(event);
+  };
   const emit = (event: ModelEvent) => {
     dirty = true;
-    for (const listener of [...listeners]) listener(event);
+    notify(event);
   };
 
   // History (spec 003): simple functional undo/redo so the UI dev harness can
@@ -324,7 +328,15 @@ export function createFakeModel(file?: MapFile | MapFileV1): CharacterMapModel {
     },
 
     markSaved() {
+      const wasDirty = dirty;
       dirty = false;
+      if (wasDirty) notify({ kind: 'saved-state-changed' });
+    },
+
+    markDirty() {
+      const wasDirty = dirty;
+      dirty = true;
+      if (!wasDirty) notify({ kind: 'saved-state-changed' });
     },
 
     subscribe(listener: ModelListener) {

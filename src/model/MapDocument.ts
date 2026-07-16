@@ -174,6 +174,9 @@ export class MapDocument implements CharacterMapModel {
   private savedIndex = 0;
   /** Camera changes never enter history but do count as unsaved changes. */
   private cameraDirty = false;
+  /** Set by markDirty() (spec 004 session restore): forces dirty regardless of
+   * history position, until the next markSaved(). Never set by mutations. */
+  private restoredDirty = false;
   private coalesceKey: string | null = null;
   private coalesceTime = 0;
   /** Non-null while a mutation runs: events buffer here and flush after the
@@ -224,7 +227,8 @@ export class MapDocument implements CharacterMapModel {
   get dirty(): boolean {
     // Dirty tracks truth across undo/redo: standing exactly on the last-saved
     // history position with an unmoved camera is clean; anything else is not.
-    return this.cameraDirty || this.index !== this.savedIndex;
+    // restoredDirty (markDirty) pins the flag until the next markSaved().
+    return this.restoredDirty || this.cameraDirty || this.index !== this.savedIndex;
   }
 
   getCharacter(id: CharacterId): Character | undefined {
@@ -535,9 +539,22 @@ export class MapDocument implements CharacterMapModel {
   }
 
   markSaved(): void {
+    const wasDirty = this.dirty;
     this.savedIndex = this.index; // undoing back here is clean again
     this.cameraDirty = false;
+    this.restoredDirty = false;
     this.coalesceKey = null; // edits after a save must not merge into the saved step
+    // Flag-only event (spec 004): fires only on an actual transition, so
+    // observers (auto-save, toolbar indicator) track the dirty bit accurately.
+    if (wasDirty) this.emit({ kind: 'saved-state-changed' });
+  }
+
+  markDirty(): void {
+    // Mirror of markSaved() (spec 004, FR-008): re-arms the unsaved-changes
+    // flag after a dirty session restore. No content change, no history entry.
+    const wasDirty = this.dirty;
+    this.restoredDirty = true;
+    if (!wasDirty) this.emit({ kind: 'saved-state-changed' });
   }
 
   // ---- Change notification --------------------------------------------------

@@ -31,9 +31,9 @@ Single-project layout at repo root: `src/model/`, `src/app/`, `src/ui/`, `src/ma
 
 **Purpose**: The two lead-authorized contract changes from contracts/autosave.md §2–§3. No user-story work may start until these merge into the feature branch, because US1 and US3 both build on them and contracts are frozen during parallel work (constitution IV).
 
-- [ ] T002 [P] Add `markDirty(): void` and the `{ kind: 'saved-state-changed' }` `ModelEvent` member to the `CharacterMapModel` contract in src/model/api.ts per contracts/autosave.md §2: both `markDirty()` and `markSaved()` emit it when the dirty flag actually transitions; never an undo-history entry
-- [ ] T003 Implement `markDirty()` and the `saved-state-changed` emission (from both `markDirty()` and `markSaved()`) in src/model/MapDocument.ts — flag set + event on transition only; idempotent calls emit nothing; no content/history change — depends on T002
-- [ ] T004 Add unit tests in src/model/MapDocument.test.ts (node env): `markDirty` sets `dirty`; both methods emit `saved-state-changed` on transition and nothing when the flag is unchanged; undo history and `toFile()` output untouched; update any existing tests that assume `markSaved()` emits no event — depends on T003
+- [x] T002 [P] Add `markDirty(): void` and the `{ kind: 'saved-state-changed' }` `ModelEvent` member to the `CharacterMapModel` contract in src/model/api.ts per contracts/autosave.md §2: both `markDirty()` and `markSaved()` emit it when the dirty flag actually transitions; never an undo-history entry
+- [x] T003 Implement `markDirty()` and the `saved-state-changed` emission (from both `markDirty()` and `markSaved()`) in src/model/MapDocument.ts — flag set + event on transition only; idempotent calls emit nothing; no content/history change — depends on T002
+- [x] T004 Add unit tests in src/model/MapDocument.test.ts (node env): `markDirty` sets `dirty`; both methods emit `saved-state-changed` on transition and nothing when the flag is unchanged; undo history and `toFile()` output untouched; update any existing tests that assume `markSaved()` emits no event — depends on T003
 - [ ] T005 [P] Add the optional `AutosaveStatusSource` parameter to `mountUI` in src/ui/index.ts and thread it through src/ui/mountUI.tsx to App as a prop (contracts/autosave.md §3); no rendering behavior yet — when absent, UI is byte-for-byte today's behavior (dev harness unaffected)
 
 **Checkpoint**: Contracts frozen — US1/US2/US3 can proceed (in parallel if staffed)

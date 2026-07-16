@@ -43,12 +43,16 @@ export class ModelError extends Error {
 /**
  * Change notifications. Granular events carry the id of the affected entity;
  * 'document-replaced' fires after load/new-map and invalidates everything.
+ * 'saved-state-changed' fires when the dirty flag actually transitions via
+ * markDirty()/markSaved() (spec 004) — flag-only, never a history entry, and
+ * never coalesced into content events.
  */
 export type ModelEvent =
   | { kind: 'character-added' | 'character-updated' | 'character-removed'; id: CharacterId }
   | { kind: 'type-added' | 'type-updated' | 'type-removed'; id: RelationTypeId }
   | { kind: 'link-added' | 'link-updated' | 'link-removed'; id: LinkId }
   | { kind: 'camera-changed' }
+  | { kind: 'saved-state-changed' }
   | { kind: 'document-replaced' };
 
 export type ModelListener = (event: ModelEvent) => void;
@@ -150,8 +154,13 @@ export interface CharacterMapModel {
   // ---- Persistence ----------------------------------------------------------
   /** Serializable snapshot of the whole document (current save-file version). */
   toFile(): MapFile;
-  /** Clears the dirty flag after a successful save. */
+  /** Clears the dirty flag after a successful save. Emits
+   * 'saved-state-changed' when the flag actually transitions. */
   markSaved(): void;
+  /** Re-arms the unsaved-changes flag without altering content or history.
+   *  Mirror of markSaved(); used by session restore (spec 004, FR-008).
+   *  Emits 'saved-state-changed' when the flag actually transitions. */
+  markDirty(): void;
 
   // ---- Change notification --------------------------------------------------
   /** Returns an unsubscribe function. Listeners fire synchronously after each change. */
