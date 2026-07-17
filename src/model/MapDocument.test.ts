@@ -823,6 +823,64 @@ describe('dirty tracking', () => {
   });
 });
 
+// ---- markDirty / saved-state-changed (spec 004) -----------------------------------
+
+describe('markDirty and the saved-state-changed event', () => {
+  it('markDirty sets dirty without touching content, history, or toFile output', () => {
+    const loaded = loadMap(JSON.parse(JSON.stringify(buildFullDoc().toFile())));
+    const before = loaded.toFile();
+    loaded.markDirty();
+    expect(loaded.dirty).toBe(true);
+    expect(loaded.toFile()).toEqual(before);
+    expect(loaded.canUndo).toBe(false); // never a history entry
+    expect(loaded.canRedo).toBe(false);
+  });
+
+  it('markDirty emits saved-state-changed on the transition and nothing when already dirty', () => {
+    const doc = createEmptyMap();
+    const events = recordEvents(doc);
+    doc.markDirty();
+    expect(events).toEqual([{ kind: 'saved-state-changed' }]);
+    doc.markDirty(); // idempotent: flag unchanged, no event
+    expect(events).toEqual([{ kind: 'saved-state-changed' }]);
+  });
+
+  it('markSaved emits saved-state-changed on the transition and nothing when already clean', () => {
+    const doc = createEmptyMap();
+    const events = recordEvents(doc);
+    doc.markSaved(); // already clean: no event
+    expect(events).toEqual([]);
+    doc.addCharacter({ name: 'Alice', position: { x: 0, y: 0, z: 0 } });
+    doc.markSaved();
+    expect(events).toEqual([
+      { kind: 'character-added', id: doc.characters[0]!.id },
+      { kind: 'saved-state-changed' },
+    ]);
+    doc.markSaved(); // still clean: no second event
+    expect(events).toHaveLength(2);
+  });
+
+  it('a mutation on an already-dirty document emits no saved-state-changed', () => {
+    const doc = createEmptyMap();
+    doc.markDirty();
+    const events = recordEvents(doc);
+    doc.addCharacter({ name: 'Alice', position: { x: 0, y: 0, z: 0 } });
+    expect(events.some((e) => e.kind === 'saved-state-changed')).toBe(false);
+  });
+
+  it('markDirty pins the flag across undo until the next markSaved', () => {
+    const doc = createEmptyMap();
+    doc.markDirty(); // restored session with unsaved changes (FR-008)
+    doc.addCharacter({ name: 'Alice', position: { x: 0, y: 0, z: 0 } });
+    doc.undo();
+    // Content is back at the saved position, but the restored session never
+    // had its changes exported — it must stay dirty until an actual save.
+    expect(doc.dirty).toBe(true);
+    doc.markSaved();
+    expect(doc.dirty).toBe(false);
+  });
+});
+
 // ---- Events ----------------------------------------------------------------------
 
 describe('change events', () => {

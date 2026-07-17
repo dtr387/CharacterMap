@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CharacterMapModel, Vec3 } from '../model';
 import type { SelectionStore } from '../app/types';
 import type { UIHostActions } from './hostActions';
+import type { AutosaveStatusSource } from './mountUI';
 import { type ModelVersionStore, type ValueStore, useModelVersion, useSelection, useValueStore } from './stores';
 import { Toolbar } from './Toolbar';
 import { SidePanel } from './SidePanel';
@@ -43,14 +44,35 @@ export function App(props: {
   modelStore: ModelVersionStore;
   /** Pending new-character prompt position, fed by UIController. */
   promptStore: ValueStore<Vec3 | null>;
+  /** Auto-save health for the one-time inactive notice (spec 004); absent in
+   * hosts without auto-save (dev harness), where the UI renders as before. */
+  autosave?: AutosaveStatusSource;
 }) {
-  const { model, selection, host, promptStore } = props;
+  const { model, selection, host, promptStore, autosave } = props;
   useModelVersion(props.modelStore); // re-render on every model change
   const current = useSelection(selection);
   const promptPosition = useValueStore(promptStore);
 
   const [banner, setBanner] = useState<string | null>(null);
   const [typesOpen, setTypesOpen] = useState(false);
+
+  // One-time auto-save notice (spec 004, FR-007/SC-005): shown on the
+  // session's first active→inactive transition — or at mount when storage
+  // already failed during boot — then never again; recovery is silent.
+  const [autosaveNotice, setAutosaveNotice] = useState(false);
+  const autosaveNoticeShown = useRef(false);
+  useEffect(() => {
+    if (!autosave) return;
+    const showOnce = () => {
+      if (autosaveNoticeShown.current) return;
+      autosaveNoticeShown.current = true;
+      setAutosaveNotice(true);
+    };
+    if (autosave.status === 'inactive') showOnce();
+    return autosave.subscribeStatus((status) => {
+      if (status === 'inactive') showOnce();
+    });
+  }, [autosave]);
 
   // Global undo/redo shortcuts (spec 003): Cmd/Ctrl+Z undo,
   // Shift+Cmd/Ctrl+Z and Ctrl+Y redo. Ignored while typing in a text field so
@@ -100,6 +122,17 @@ export function App(props: {
         <div className="cm-banner" role="alert">
           <span>{banner}</span>
           <button className="cm-btn cm-btn-ghost" onClick={() => setBanner(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {autosaveNotice && (
+        <div className="cm-autosave-notice" role="status">
+          <span>
+            Auto-save isn&apos;t working right now, so your map is not being preserved — use
+            Save to export it to a file and keep it safe.
+          </span>
+          <button className="cm-btn cm-btn-ghost" onClick={() => setAutosaveNotice(false)}>
             Dismiss
           </button>
         </div>
