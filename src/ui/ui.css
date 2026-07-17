@@ -296,7 +296,7 @@
   border: 1px solid var(--cm-border);
 }
 
-/* ---- Editor header + star controls popover (spec 003 §4) ---- */
+/* ---- Editor header + star controls popover (spec 003 §4, unified 005 §US2) ---- */
 
 .cm-editor-header {
   position: relative;
@@ -311,7 +311,8 @@
   margin: 0;
 }
 
-/* Header swatch: the click-to-pick surface that also opens the popover. */
+/* Header swatch (spec 005 US2): a plain button that shows the effective star
+   color and opens the popover — same look as the old native-input swatch. */
 .cm-header-swatch {
   width: 30px;
   height: 26px;
@@ -327,12 +328,26 @@
   border-color: var(--cm-accent);
 }
 
+.cm-header-swatch-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+}
+
+/* Unified popover (spec 005 US2 / FR-004): the inline picker sits above the
+   badge/Default row and both sliders — everything in one column flow, nothing
+   floats. Taller than the spec-003 popover, so it caps its height against the
+   viewport and scrolls internally as a last resort in very short windows
+   (spec edge case: never clip off-screen at viewport edges). */
 .cm-star-popover {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
   z-index: 20;
-  width: 260px;
+  width: 272px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -341,6 +356,50 @@
   border: 1px solid var(--cm-border);
   border-radius: 8px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* ---- Inline color picker (spec 005 US2, ColorPicker.tsx) ---- */
+
+.cm-color-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* react-colorful sizes itself 200×200 by default; fill the popover column. */
+.cm-star-popover .react-colorful {
+  width: 100%;
+  height: 160px;
+}
+
+.cm-color-picker-hex {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cm-color-picker-hex > span {
+  color: var(--cm-muted);
+  font-size: 12px;
+  flex: none;
+}
+
+/* react-colorful's HexColorInput renders an <input> without a type attribute,
+   so the .cm-ui input[type='text'] skin doesn't reach it — restate it here. */
+.cm-color-picker-hex input {
+  font: inherit;
+  color: inherit;
+  background: #14161b;
+  border: 1px solid var(--cm-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Badge left, Default button right on the color status row. */
+.cm-star-popover .cm-glow-badge {
+  margin-right: auto;
 }
 
 .cm-star-popover-row {
