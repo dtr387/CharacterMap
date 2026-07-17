@@ -21,7 +21,7 @@ Single-project layout at repo root: `src/scene/`, `src/ui/` (see plan.md Project
 
 ## Phase 1: Setup
 
-- [ ] T001 Add `react-colorful` to `dependencies` in package.json (runtime, zero transitive deps — research.md R1); real coverage lands with T006
+- [x] T001 Add `react-colorful` to `dependencies` in package.json (runtime, zero transitive deps — research.md R1); real coverage lands with T006
 
 ---
 
