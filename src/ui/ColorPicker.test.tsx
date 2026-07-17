@@ -134,7 +134,7 @@ describe('ColorPicker (spec 005 US2)', () => {
     pressArrowRight(hueSlider());
 
     expect(spy).toHaveBeenCalledTimes(1);
-    const next = spy.mock.calls[0][0] as string;
+    const next = spy.mock.calls[0]![0] as string;
     expect(next).toMatch(/^#[0-9a-f]{6}$/);
     expect(next).not.toBe('#ff0000');
     // Round trip: the emitted color fed back as `value` shows in the field.
