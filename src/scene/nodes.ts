@@ -5,8 +5,9 @@
  *   ├─ glow halo sprite (additive radial gradient, tinted by the effective
  *   │  glow color; never a raycast target)
  *   ├─ card mesh (plane, canvas texture: picture/avatar + name + state border)
- *   └─ border frame (never rendered; frame-shaped raycast target straddling
- *      the card edge — drags starting there draw links, spec 003)
+ *   └─ border frame (frame-shaped raycast target straddling the card edge —
+ *      drags starting there draw links, spec 003; rendered as the visible
+ *      hover flare since spec 005 US1, so the flare IS the pointer target)
  */
 
 import * as THREE from 'three';
@@ -20,6 +21,9 @@ import {
   CARD_TEX_H,
   CARD_TEX_W,
   CARD_WIDTH,
+  FLARE_INNER_INTENSITY,
+  FLARE_OPACITY,
+  FLARE_OUTER_INTENSITY,
   GLOW_BASE_SIZE,
   GLOW_OPACITY,
 } from './constants';
@@ -71,7 +75,44 @@ function makeBorderGeometry(k: number): THREE.ShapeGeometry {
   hole.lineTo(-iw, ih);
   hole.closePath();
   outer.holes.push(hole);
-  return new THREE.ShapeGeometry(outer);
+  const geometry = new THREE.ShapeGeometry(outer);
+  applyFlareGradient(geometry, (x, y) => Math.abs(x) > iw + 1e-4 || Math.abs(y) > ih + 1e-4);
+  return geometry;
+}
+
+/**
+ * Per-vertex grayscale gradient for a flare mesh (spec 005 US1): vertices on
+ * the band's inner boundary get FLARE_INNER_INTENSITY, outer-boundary ones
+ * FLARE_OUTER_INTENSITY. The material's color (the star's effective glow
+ * color) multiplies through, and additive blending renders lower intensities
+ * dimmer — so the flare is brightest where it meets the card's canvas border
+ * pass and fades outward, without ever reaching zero (SC-002: no invisible
+ * hit margin beyond the visible flare).
+ */
+function applyFlareGradient(
+  geometry: THREE.BufferGeometry,
+  isOuter: (x: number, y: number) => boolean,
+): void {
+  const position = geometry.getAttribute('position');
+  const colors = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    const intensity = isOuter(position.getX(i), position.getY(i))
+      ? FLARE_OUTER_INTENSITY
+      : FLARE_INNER_INTENSITY;
+    colors[i * 3] = colors[i * 3 + 1] = colors[i * 3 + 2] = intensity;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
+
+/** Additive glow-colored flare material for a border/ring hit mesh (spec 005). */
+function makeFlareMaterial(): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: FLARE_OPACITY,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
 }
 
 /** Radial white gradient shared by every glow sprite; tinted via material color. */
@@ -124,12 +165,14 @@ export class NodeManager {
     );
     card.userData = { kind: 'card' satisfies NodePickKind, characterId: character.id };
 
-    // Border link zone (spec 003): invisible frame around the card edge,
-    // raycast via explicit list only. Slightly in front of the card plane so
-    // it wins the pick where the frame overlaps the card interior.
-    const borderHit = new THREE.Mesh(makeBorderGeometry(1), new THREE.MeshBasicMaterial());
+    // Border link zone (spec 003): frame around the card edge, raycast via
+    // explicit list only. Slightly in front of the card plane so it wins the
+    // pick where the frame overlaps the card interior. Rendered as the visible
+    // hover flare (spec 005 US1) — raycast hits it whether visible or not, so
+    // the visible flare and the pointer target are the same surface.
+    const borderHit = new THREE.Mesh(makeBorderGeometry(1), makeFlareMaterial());
     borderHit.position.set(0, 0, 0.02);
-    borderHit.visible = false; // never rendered
+    borderHit.visible = false; // shown only while hovered (refreshState)
     borderHit.userData = { kind: 'border' satisfies NodePickKind, characterId: character.id };
 
     // Glow halo: additive sprite behind the card. Not in any raycast target
@@ -193,6 +236,8 @@ export class NodeManager {
   private applyStar(view: NodeView, character: Character): void {
     view.glowColor = effectiveGlowColor(character);
     (view.glow.material as THREE.SpriteMaterial).color.set(view.glowColor);
+    // Flare band tint follows the effective glow color live (spec 005 FR-002).
+    (view.borderHit.material as THREE.MeshBasicMaterial).color.set(view.glowColor);
     // Local sprite scale carries glowSize; the group scale carries starSize,
     // so card, glow, and the border hit frame all scale together.
     view.glow.scale.setScalar(GLOW_BASE_SIZE * (character.glowSize ?? 1));
@@ -317,6 +362,10 @@ export class NodeManager {
       return;
     }
     view.state = next;
+    // Visible flare on the border hit mesh itself (spec 005 US1). Priority
+    // matches the canvas border pass: drop-target outranks the flare, so
+    // during a link drag the target card shows green, not a flare band.
+    view.borderHit.visible = next.hovered && !next.dropTarget;
     this.redraw(view);
   }
 
