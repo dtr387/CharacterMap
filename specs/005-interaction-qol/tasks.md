@@ -39,9 +39,9 @@ Single-project layout at repo root: `src/scene/`, `src/ui/` (see plan.md Project
 
 ### Implementation for User Story 1
 
-- [ ] T002 [US1] Double the border-zone constants in src/scene/constants.ts: `BORDER_ZONE_OUT` 0.14→0.28, `BORDER_ZONE_IN` 0.18→0.36, `BORDER_MIN_WORLD_THICKNESS` 0.32→0.64 (research.md R3); confirm `makeBorderGeometry`/`borderScale` in src/scene/nodes.ts pick the new values up with no further change
-- [ ] T003 [US1] Render the hover flare on the `borderHit` frame mesh in src/scene/nodes.ts (analyze I1; plan.md US1 design): on hover, swap its invisible material for a glow-colored flare material (bloom + bright-core look, matching the canvas flare style) so the visible flare and the raycast target coincide by construction; keep src/scene/cardTexture.ts's border pass as the flare's inner edge on the card face, and keep drop-target > flare > selected > default priority intact — depends on T002
-- [ ] T004 [US1] Run quickstart.md W1 via the `verify` skill: projection measurement of the **visible flare** (≥12 px, ≥2× pre-change; identical to the hit target per T003's construction), 20+20 drag matrix at each of star sizes 0.5/1.0/2.5, cursor checks, border-click-selects, overlapping-characters and gizmo-vs-border steps; record measurements in the worker report — depends on T003
+- [x] T002 [US1] Double the border-zone constants in src/scene/constants.ts: `BORDER_ZONE_OUT` 0.14→0.28, `BORDER_ZONE_IN` 0.18→0.36, `BORDER_MIN_WORLD_THICKNESS` 0.32→0.64 (research.md R3); confirm `makeBorderGeometry`/`borderScale` in src/scene/nodes.ts pick the new values up with no further change
+- [x] T003 [US1] Render the hover flare on the `borderHit` frame mesh in src/scene/nodes.ts (analyze I1; plan.md US1 design): on hover, swap its invisible material for a glow-colored flare material (bloom + bright-core look, matching the canvas flare style) so the visible flare and the raycast target coincide by construction; keep src/scene/cardTexture.ts's border pass as the flare's inner edge on the card face, and keep drop-target > flare > selected > default priority intact — depends on T002
+- [x] T004 [US1] Run quickstart.md W1 via the `verify` skill: projection measurement of the **visible flare** (≥12 px, ≥2× pre-change; identical to the hit target per T003's construction), 20+20 drag matrix at each of star sizes 0.5/1.0/2.5, cursor checks, border-click-selects, overlapping-characters and gizmo-vs-border steps; record measurements in the worker report — depends on T003
 
 **Checkpoint**: US1 verifiable on its own — MVP if we stop here
 
@@ -73,8 +73,8 @@ Single-project layout at repo root: `src/scene/`, `src/ui/` (see plan.md Project
 
 ### Implementation for User Story 3
 
-- [ ] T010 [P] [US3] Set `controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }` at OrbitControls construction in src/scene/index.ts (research.md R2); verify OrbitControls' built-in contextmenu suppression covers the canvas (add nothing unless missing)
-- [ ] T011 [US3] Run quickstart.md W3 via the `verify` skill: left=pan / right=orbit / wheel=zoom assertions on `model.camera`, no contextmenu event, spec-003 node walk unchanged, camera restores via auto-save after reload — depends on T010
+- [x] T010 [P] [US3] Set `controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }` at OrbitControls construction in src/scene/index.ts (research.md R2); verify OrbitControls' built-in contextmenu suppression covers the canvas (add nothing unless missing)
+- [x] T011 [US3] Run quickstart.md W3 via the `verify` skill: left=pan / right=orbit / wheel=zoom assertions on `model.camera`, no contextmenu event, spec-003 node walk unchanged, camera restores via auto-save after reload — depends on T010
 
 **Checkpoint**: US3 verifiable independently
 
@@ -88,10 +88,10 @@ Single-project layout at repo root: `src/scene/`, `src/ui/` (see plan.md Project
 
 ### Implementation for User Story 4
 
-- [ ] T012 [US4] Add orb constants to src/scene/constants.ts (`ORB_DISC_RADIUS`, ring inner/outer radii) sized so disc + ring footprint ≈ card footprint at equal star size (clarified rule; contracts/internal-seams.md) — after T002 lands (same file; coordinate if parallel)
-- [ ] T013 [P] [US4] Create src/scene/orbTexture.ts mirroring cardTexture.ts's state-in/canvas-out shape: soft radial glow disc in effective glow color, name label beneath the disc inside the footprint (same truncation as cards), hovered → crisp 2-pass stroked ring at the silhouette, visually distinct from the soft halo at all glow/star sizes (spec edge case); selected/drop-target variants match card behavior — depends on T012
-- [ ] T014 [US4] Rework src/scene/nodes.ts for per-form builds: orb form (picture === undefined) uses CircleGeometry interior pick target ('card' kind) + circle-with-hole ShapeGeometry ring target ('border' kind, honoring the doubled BORDER floors); card form unchanged; rebuild meshes in place on `character-updated` when picture-presence flips, preserving node-group identity (contracts invariant 5); `NodePickKind` semantics untouched so src/scene/interactions.ts needs no changes — depends on T013
-- [ ] T015 [US4] Run quickstart.md W4 via the `verify` skill: orb rendering + name legibility screenshots (min/max glow/star), ring-vs-halo distinctness, 20+20 gesture matrix on orbs, footprint measurement vs card, picture add/remove round trip, pre-005 save renders orbs and round-trips byte-identically — depends on T014
+- [x] T012 [US4] Add orb constants to src/scene/constants.ts (`ORB_DISC_RADIUS`, ring inner/outer radii) sized so disc + ring footprint ≈ card footprint at equal star size (clarified rule; contracts/internal-seams.md) — after T002 lands (same file; coordinate if parallel)
+- [x] T013 [P] [US4] Create src/scene/orbTexture.ts mirroring cardTexture.ts's state-in/canvas-out shape: soft radial glow disc in effective glow color, name label beneath the disc inside the footprint (same truncation as cards), hovered → crisp 2-pass stroked ring at the silhouette, visually distinct from the soft halo at all glow/star sizes (spec edge case); selected/drop-target variants match card behavior — depends on T012
+- [x] T014 [US4] Rework src/scene/nodes.ts for per-form builds: orb form (picture === undefined) uses CircleGeometry interior pick target ('card' kind) + circle-with-hole ShapeGeometry ring target ('border' kind, honoring the doubled BORDER floors); card form unchanged; rebuild meshes in place on `character-updated` when picture-presence flips, preserving node-group identity (contracts invariant 5); `NodePickKind` semantics untouched so src/scene/interactions.ts needs no changes — depends on T013
+- [x] T015 [US4] Run quickstart.md W4 via the `verify` skill: orb rendering + name legibility screenshots (min/max glow/star), ring-vs-halo distinctness, 20+20 gesture matrix on orbs, footprint measurement vs card, picture add/remove round trip, pre-005 save renders orbs and round-trips byte-identically — depends on T014
 
 **Checkpoint**: All four stories independently verified
 

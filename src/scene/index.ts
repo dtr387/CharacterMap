@@ -52,6 +52,16 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
     2000,
   );
   const controls = new OrbitControls(camera, renderer.domElement);
+  // Camera bindings (spec 005 US3/FR-006): left-drag pans, right-drag orbits,
+  // wheel zooms. Node/border/gizmo gestures are unaffected — they disable the
+  // controls before OrbitControls sees the pointer (InteractionController runs
+  // in the capture phase). OrbitControls' own contextmenu listener suppresses
+  // the browser menu for right-drags on the canvas.
+  controls.mouseButtons = {
+    LEFT: THREE.MOUSE.PAN,
+    MIDDLE: THREE.MOUSE.DOLLY,
+    RIGHT: THREE.MOUSE.ROTATE,
+  };
 
   const applyCamera = (state: CameraState): void => {
     camera.position.copy(toVector3(state.position));
