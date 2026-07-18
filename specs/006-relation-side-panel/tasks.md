@@ -49,7 +49,7 @@ Single-project layout at repo root: `src/app/`, `src/scene/`, `src/ui/` (see pla
 - [X] T005 [P] [US1] Create src/ui/RelationChooser.tsx: searchable character list (mirror SearchBar), props `{ model, sourceId, onPick, onCancel }`, excluding `sourceId` and candidates with no available relation type (`model.checkLink`) — contracts §2
 - [X] T006 [P] [US1] Create src/ui/RelationChooser.test.tsx (jsdom): name filtering, self excluded, exhausted candidate excluded, onPick/onCancel fire — depends on T005
 - [X] T007 [US1] Add the "Add relation" control to the Relations section in src/ui/CharacterEditor.tsx: opens RelationChooser; on pick, create the link via the T004 helper and set selection to `{ kind:'character', id, relationId: newLink.id }`; disable/hide when no other character exists (US1 sc.4); surface the exhausted-pair case as an inline panel message (US1 sc.3) — depends on T004, T005
-- [ ] T008 [US1] Run quickstart.md W1 via the `verify` skill (port 5401): add-by-name with zero canvas events, self excluded, exhausted-pair inline message, only-one-character disabled, new link renders like a dragged one — depends on T007
+- [X] T008 [US1] Run quickstart.md W1 via the `verify` skill (port 5401): add-by-name with zero canvas events, self excluded, exhausted-pair inline message, only-one-character disabled, new link renders like a dragged one — depends on T007
 
 **Checkpoint**: US1 works — a shippable MVP (add relations without touching 3D)
 
@@ -69,7 +69,7 @@ Single-project layout at repo root: `src/app/`, `src/scene/`, `src/ui/` (see pla
 - [X] T012 [P] [US2] Add src/ui/SidePanel.test.tsx (jsdom): paired render (character + relation both present), correct distinct content, stale companion id renders as no companion, and **a model edit updates both windows while both are open** (FR-007 live sync — both editors mounted at once must re-render off model events) — depends on T009
 - [X] T013 [P] [US2] Extend src/ui/LinkEditor.test.tsx (jsdom): endpoint-picker sets characterId; delete returns to paired character when present else none — depends on T011
 - [X] T014 [US2] Update src/ui/ui.css: two-window layout (character window in place, relation window beside it toward the scene) — depends on T009
-- [ ] T015 [US2] Run quickstart.md W2 and W4 via the `verify` skill: both windows visible with correct content, edits sync both ways, paired scene highlight (FR-011), delete closes relation window, scene-click endpoint pick shows/hides the chosen character — depends on T010, T011, T014
+- [X] T015 [US2] Run quickstart.md W2 and W4 via the `verify` skill: both windows visible with correct content, edits sync both ways, paired scene highlight (FR-011), delete closes relation window, scene-click endpoint pick shows/hides the chosen character — depends on T010, T011, T014
 
 **Checkpoint**: US1 + US2 work — paired editing is live
 
@@ -85,7 +85,7 @@ Single-project layout at repo root: `src/app/`, `src/scene/`, `src/ui/` (see pla
 
 - [X] T016 [US3] Implement the swap/close transitions across src/ui/CharacterEditor.tsx and src/ui/LinkEditor.tsx per plan.md "Selection transitions": clicking a different relation replaces `relationId` (one window only, FR-005); a dismiss control on the relation window sets `{ kind:'character', id }` (US3 sc.3); switching character drops the companion (US3 sc.2); the model's delete/undo already emit events, so the panel must render empty for a deleted **primary** (character or link whose id no longer resolves — matching today's SidePanel guard, FR-008) **and** "no companion" when a `relationId`/`characterId` no longer resolves (US3 sc.5 / stale-id guard) — depends on T009, T010, T011
 - [X] T017 [P] [US3] Extend src/ui/SidePanel.test.tsx (jsdom): swap replaces only the relation window; switch-character drops companion; clear closes both; a now-invalid companion id renders as no companion (covers undo-of-add) — depends on T016
-- [ ] T018 [US3] Run quickstart.md W3 via the `verify` skill: swap-on-select, switch-character closes relation window, dismiss (relation preserved), clear closes both, undo of an add-relation closes its window with no stale editor — depends on T016
+- [X] T018 [US3] Run quickstart.md W3 via the `verify` skill: swap-on-select, switch-character closes relation window, dismiss (relation preserved), clear closes both, undo of an add-relation closes its window with no stale editor — depends on T016
 
 **Checkpoint**: all three stories independently verified
 
@@ -93,8 +93,8 @@ Single-project layout at repo root: `src/app/`, `src/scene/`, `src/ui/` (see pla
 
 ## Phase 6: Polish & Cross-Cutting
 
-- [ ] T019 [P] Full regression gates: `npm test` (existing suites + new RelationChooser/SidePanel/LinkEditor tests), `npm run build`, `npx tsc --noEmit` — all clean (SC-005/SC-006)
-- [ ] T020 Run quickstart.md W5 (narrow-viewport overlay — windows keep size and overlay the full-width scene, FR-010) and W6 (regression: drag-to-link, scene link select, edit/delete relation, edit character all unchanged) via the `verify` skill; **include an explicit check that a scene-drag between two characters who already share every relation type still surfaces user feedback** (the T004 exhausted-pair path via the App banner, not a silent no-op — SC-005); assemble the worker report(s) for lead review
+- [X] T019 [P] Full regression gates: `npm test` (existing suites + new RelationChooser/SidePanel/LinkEditor tests), `npm run build`, `npx tsc --noEmit` — all clean (SC-005/SC-006)
+- [X] T020 Run quickstart.md W5 (narrow-viewport overlay — windows keep size and overlay the full-width scene, FR-010) and W6 (regression: drag-to-link, scene link select, edit/delete relation, edit character all unchanged) via the `verify` skill; **include an explicit check that a scene-drag between two characters who already share every relation type still surfaces user feedback** (the T004 exhausted-pair path via the App banner, not a silent no-op — SC-005); assemble the worker report(s) for lead review
 
 ---
 

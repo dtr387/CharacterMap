@@ -57,8 +57,8 @@ npm run dev -- --port 5401 --strictPort
 
 ## Sign-off checklist
 
-- [ ] `npm test` green (new suites + existing intact)
-- [ ] W1–W6 walked via `verify`; two-window layout and paired highlight eyeballed by Dawson
-- [ ] `npm run build` + `tsc --noEmit` clean
+- [X] `npm test` green (new suites + existing intact)
+- [X] W1–W6 walked via `verify`; two-window layout and paired highlight eyeballed by Dawson
+- [X] `npm run build` + `tsc --noEmit` clean
 - [ ] Lead code review on the worker branch(es)
 - [ ] Dawson approval for merge to main
