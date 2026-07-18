@@ -312,10 +312,20 @@ export class NodeManager {
     view.form = form;
     view.card.geometry.dispose();
     view.card.geometry = makeInteriorGeometry(form);
-    // Resizing the canvas clears it; redraw() repaints and re-uploads.
+    // Resizing the canvas clears it; redraw() repaints it below.
     const size = canvasSizeFor(form);
     view.canvas.width = size.width;
     view.canvas.height = size.height;
+    // The GPU texture's storage was allocated at the old canvas dimensions
+    // (immutable once uploaded), so needsUpdate alone cannot re-upload at the
+    // new size — replace the CanvasTexture outright and rebind the material.
+    view.texture.dispose();
+    view.texture = new THREE.CanvasTexture(view.canvas);
+    view.texture.colorSpace = THREE.SRGBColorSpace;
+    view.texture.anisotropy = 4;
+    const material = view.card.material as THREE.MeshBasicMaterial;
+    material.map = view.texture;
+    material.needsUpdate = true;
     // Force applyStar's border rebuild so the frame/ring matches the new form
     // even when the thickness multiplier k is unchanged.
     view.borderScale = -1;
