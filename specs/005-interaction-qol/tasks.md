@@ -74,7 +74,7 @@ Single-project layout at repo root: `src/scene/`, `src/ui/` (see plan.md Project
 ### Implementation for User Story 3
 
 - [x] T010 [P] [US3] Set `controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }` at OrbitControls construction in src/scene/index.ts (research.md R2); verify OrbitControls' built-in contextmenu suppression covers the canvas (add nothing unless missing)
-- [ ] T011 [US3] Run quickstart.md W3 via the `verify` skill: left=pan / right=orbit / wheel=zoom assertions on `model.camera`, no contextmenu event, spec-003 node walk unchanged, camera restores via auto-save after reload — depends on T010
+- [x] T011 [US3] Run quickstart.md W3 via the `verify` skill: left=pan / right=orbit / wheel=zoom assertions on `model.camera`, no contextmenu event, spec-003 node walk unchanged, camera restores via auto-save after reload — depends on T010
 
 **Checkpoint**: US3 verifiable independently
 
