@@ -16,12 +16,11 @@
 import {
   createEmptyMap,
   loadMap,
-  DEFAULT_LINK_TYPE_ID,
-  type CharacterId,
   type CharacterMapModel,
 } from './model';
 import { createAutosaveStore } from './app/autosave';
 import { createSelectionStore } from './app/selection';
+import { createRelationWithDefaults, EXHAUSTED_PAIR_MESSAGE } from './app/relations';
 import type { SceneActions, SceneController } from './app/types';
 import { mountScene } from './scene';
 import { mountUI, type UIHostActions } from './ui';
@@ -38,25 +37,6 @@ root.append(sceneEl, hudEl);
 
 const selection = createSelectionStore();
 const autosave = createAutosaveStore();
-
-/**
- * Create a link from the scene's handle-drag gesture with the spec defaults:
- * two-way, type "Acquaintance", editor opened by selecting the link. If that
- * exact link already exists, fall back to the first relation type that is
- * still free for this pair rather than failing the gesture.
- */
-function createLinkWithDefaults(model: CharacterMapModel, sourceId: CharacterId, targetId: CharacterId): void {
-  const candidates = [
-    ...new Set([DEFAULT_LINK_TYPE_ID, ...model.relationTypes.map((type) => type.id)]),
-  ].filter((typeId) => model.getRelationType(typeId) !== undefined);
-  for (const typeId of candidates) {
-    if (model.checkLink(sourceId, targetId, typeId, false) !== null) continue;
-    const link = model.addLink({ sourceId, targetId, typeId, directed: false });
-    selection.set({ kind: 'link', id: link.id });
-    return;
-  }
-  window.alert('These two characters already have a link of every relation type.');
-}
 
 let disposeScene: (() => void) | null = null;
 let disposeUI: (() => void) | null = null;
@@ -104,7 +84,16 @@ function mountAll(model: CharacterMapModel): void {
       ui.controller.promptCreateCharacter(position);
     },
     requestCreateLink(sourceId, targetId) {
-      createLinkWithDefaults(model, sourceId, targetId);
+      // Shared drag-defaults helper (spec 006, contracts §3). Keep the
+      // scene-drag behavior: select the new link so its editor opens. The
+      // exhausted-pair case surfaces in the App banner via the UI seam
+      // rather than a blocking window.alert (SC-005).
+      const result = createRelationWithDefaults(model, sourceId, targetId);
+      if (result.ok) {
+        selection.set({ kind: 'link', id: result.link.id });
+      } else {
+        ui.controller.showError(EXHAUSTED_PAIR_MESSAGE);
+      }
     },
   };
   const scene = mountScene(sceneEl, model, selection, actions);

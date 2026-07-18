@@ -8,11 +8,14 @@ import {
   STAR_SIZE_MAX,
   STAR_SIZE_MIN,
   type Character,
+  type CharacterId,
   type CharacterMapModel,
   type Link,
 } from '../model';
 import type { SelectionStore } from '../app/types';
+import { createRelationWithDefaults, EXHAUSTED_PAIR_MESSAGE } from '../app/relations';
 import { ColorPicker } from './ColorPicker';
+import { RelationChooser } from './RelationChooser';
 import { describeError } from './errors';
 import { processPictureFile } from './image';
 
@@ -75,6 +78,25 @@ export function CharacterEditor(props: {
     if (!window.confirm(`Delete "${character.name}" and all of their links?`)) return;
     model.removeCharacter(character.id); // model cascades link removal
     selection.set({ kind: 'none' });
+  };
+
+  // "Add relation" (spec 006 US1): open a chooser, then create the link with
+  // the shared drag defaults and open it beside this character (relationId).
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const [relationError, setRelationError] = useState<string | null>(null);
+  const hasOtherCharacters = model.characters.some((c) => c.id !== character.id);
+
+  const handlePickRelation = (targetId: CharacterId) => {
+    const result = createRelationWithDefaults(model, character.id, targetId);
+    if (result.ok) {
+      setChooserOpen(false);
+      setRelationError(null);
+      selection.set({ kind: 'character', id: character.id, relationId: result.link.id });
+    } else {
+      // Defensive: the chooser already excludes exhausted candidates (US1
+      // sc.3), so this only fires if the pair filled up between open and pick.
+      setRelationError(EXHAUSTED_PAIR_MESSAGE);
+    }
   };
 
   // Star controls popover (spec 003 §4), anchored to the header swatch.
@@ -192,6 +214,34 @@ export function CharacterEditor(props: {
               <RelationEntry key={link.id} model={model} selection={selection} character={character} link={link} />
             ))}
           </ul>
+        )}
+        {relationError && <p className="cm-inline-error">{relationError}</p>}
+        {chooserOpen ? (
+          <RelationChooser
+            model={model}
+            sourceId={character.id}
+            onPick={handlePickRelation}
+            onCancel={() => setChooserOpen(false)}
+          />
+        ) : (
+          <button
+            className="cm-btn cm-add-relation"
+            disabled={!hasOtherCharacters}
+            title={
+              hasOtherCharacters
+                ? 'Add a relation to another character'
+                : 'Add another character to create a relation'
+            }
+            onClick={() => {
+              setRelationError(null);
+              setChooserOpen(true);
+            }}
+          >
+            + Add relation
+          </button>
+        )}
+        {!hasOtherCharacters && (
+          <p className="cm-muted">Add another character to create a relation.</p>
         )}
       </div>
 

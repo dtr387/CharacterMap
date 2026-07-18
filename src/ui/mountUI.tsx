@@ -38,6 +38,7 @@ export function mountUI(
 ): { controller: UIController; dispose: () => void } {
   const modelStore = createModelVersionStore(model);
   const promptStore = createValueStore<Vec3 | null>(null);
+  const errorStore = createValueStore<string | null>(null);
 
   const root = createRoot(container);
   root.render(
@@ -47,6 +48,7 @@ export function mountUI(
       host={host ?? stubHostActions}
       modelStore={modelStore}
       promptStore={promptStore}
+      errorStore={errorStore}
       autosave={autosave}
     />,
   );
@@ -54,6 +56,9 @@ export function mountUI(
   const controller: UIController = {
     promptCreateCharacter(position: Vec3) {
       promptStore.set({ x: position.x, y: position.y, z: position.z });
+    },
+    showError(message: string) {
+      errorStore.set(message);
     },
   };
 

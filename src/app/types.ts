@@ -78,6 +78,13 @@ export interface UIController {
    * (the node is never created — spec, Interactions).
    */
   promptCreateCharacter(position: Vec3): void;
+  /**
+   * Surface an error to the user via the App's banner (spec 006). Lets the
+   * app layer report a cross-layer intent failure — e.g. a scene handle-drag
+   * between two characters who already share every relation type — through the
+   * existing UI seam instead of a blocking window.alert.
+   */
+  showError(message: string): void;
 }
 
 /**

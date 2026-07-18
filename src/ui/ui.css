@@ -507,6 +507,42 @@
   flex: none;
 }
 
+/* ---- Add relation (spec 006 US1) ---- */
+
+.cm-add-relation {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+
+.cm-chooser {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--cm-bg-raised);
+  border: 1px solid var(--cm-border);
+  border-radius: 8px;
+}
+
+.cm-chooser-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cm-chooser-title {
+  color: var(--cm-muted);
+  font-size: 12px;
+}
+
+.cm-chooser-results {
+  margin: 0;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
 /* ---- Banner (errors) ---- */
 
 .cm-banner {
