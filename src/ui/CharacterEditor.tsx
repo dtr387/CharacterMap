@@ -12,6 +12,7 @@ import {
   type Link,
 } from '../model';
 import type { SelectionStore } from '../app/types';
+import { ColorPicker } from './ColorPicker';
 import { describeError } from './errors';
 import { processPictureFile } from './image';
 
@@ -107,17 +108,24 @@ export function CharacterEditor(props: {
     <div className="cm-editor">
       <div className="cm-editor-header" ref={starAreaRef}>
         <h2 className="cm-panel-title">Character</h2>
-        {/* Native color input: clicking the swatch opens the OS picker AND the
-            star controls popover; picker changes write to the model live. */}
-        <input
-          type="color"
+        {/* Swatch button (spec 005 US2): shows the effective star color and
+            only opens the popover — the native color input (and the OS panel
+            it floated over the sliders) is retired; picking happens inline
+            in the popover via ColorPicker. */}
+        <button
+          type="button"
           className="cm-header-swatch"
-          title="Star color — click to pick and open star controls"
+          title="Star color — open star controls"
           aria-label="Star color and controls"
-          value={effectiveGlowColor(character)}
+          aria-haspopup="dialog"
+          aria-expanded={starMenuOpen}
           onClick={() => setStarMenuOpen(true)}
-          onChange={(e) => model.updateCharacter(character.id, { glowColor: e.target.value })}
-        />
+        >
+          <span
+            className="cm-header-swatch-fill"
+            style={{ background: effectiveGlowColor(character) }}
+          />
+        </button>
         {starMenuOpen && <StarControlsMenu model={model} character={character} />}
       </div>
 
@@ -197,11 +205,13 @@ export function CharacterEditor(props: {
 }
 
 /**
- * Star controls popover (spec 003 §4): color picker + Default (color) button,
- * glow-size and star-size sliders each with a reset-to-default control, and
- * the custom-vs-default color indication. Every control writes to the model
- * live via updateCharacter (React's onChange on color/range inputs is the
- * native 'input' event, so drags and picker moves apply immediately).
+ * Star controls popover (spec 003 §4, unified per spec 005 US2): inline color
+ * picker above the sliders, plus the Default (color) button, glow-size and
+ * star-size sliders each with a reset-to-default control, and the
+ * custom-vs-default color indication. Everything renders in one flow — the
+ * picker never floats over the sliders (FR-004). Every control writes to the
+ * model live via updateCharacter (ColorPicker's onChange and React's onChange
+ * on range inputs are the native 'input' event, so drags apply immediately).
  */
 function StarControlsMenu(props: { model: CharacterMapModel; character: Character }) {
   const { model, character } = props;
@@ -210,14 +220,12 @@ function StarControlsMenu(props: { model: CharacterMapModel; character: Characte
 
   return (
     <div className="cm-star-popover" role="dialog" aria-label="Star controls">
+      <ColorPicker
+        value={effectiveGlowColor(character)}
+        onChange={(next) => model.updateCharacter(character.id, { glowColor: next })}
+      />
+
       <div className="cm-star-popover-row">
-        <input
-          type="color"
-          className="cm-glow-swatch"
-          title="Star color (click to pick)"
-          value={effectiveGlowColor(character)}
-          onChange={(e) => model.updateCharacter(character.id, { glowColor: e.target.value })}
-        />
         <span className={character.glowColor ? 'cm-glow-badge' : 'cm-glow-badge cm-glow-badge-auto'}>
           {character.glowColor ? 'Custom color' : 'Default color'}
         </span>
