@@ -1,18 +1,27 @@
 /**
  * NodeManager — one camera-facing billboard group per character (a "star"):
- *   group (billboarded; scaled by starSize so card, glow, and hit targets all
- *   scale together — spec 002)
+ *   group (billboarded; scaled by starSize so interior, glow, and hit targets
+ *   all scale together — spec 002)
  *   ├─ glow halo sprite (additive radial gradient, tinted by the effective
  *   │  glow color; never a raycast target)
- *   ├─ card mesh (plane, canvas texture: picture/avatar + name + state border)
- *   └─ border frame (frame-shaped raycast target straddling the card edge —
- *      drags starting there draw links, spec 003; rendered as the visible
- *      hover flare since spec 005 US1, so the flare IS the pointer target)
+ *   ├─ interior mesh ('card' pick kind) — form is derived state (spec 005
+ *   │  US4): with a picture it is the portrait-card plane (canvas texture:
+ *   │  picture + name + state border); without one it is a pick disc drawn as
+ *   │  a glowing orb with the name beneath (orbTexture.ts)
+ *   └─ border/ring mesh ('border' pick kind) straddling the interior's edge —
+ *      drags starting there draw links (spec 003): a rectangular frame for
+ *      cards, a circular annulus for orbs. Rendered as the visible hover
+ *      flare since spec 005 US1, so the flare IS the pointer target.
+ *
+ * Adding/removing a picture flips the form in place (same meshes, same group,
+ * new geometry + texture), so links, selection, and the gizmo — all attached
+ * to the group — survive untouched (contracts invariant 5).
  */
 
 import * as THREE from 'three';
 import { effectiveGlowColor, type Character, type CharacterId } from '../model';
 import { drawCard, type CardState } from './cardTexture';
+import { drawOrb } from './orbTexture';
 import {
   BORDER_MIN_WORLD_THICKNESS,
   BORDER_ZONE_IN,
@@ -26,16 +35,32 @@ import {
   FLARE_OUTER_INTENSITY,
   GLOW_BASE_SIZE,
   GLOW_OPACITY,
+  ORB_DISC_RADIUS,
+  ORB_RING_IN,
+  ORB_RING_OUT,
+  ORB_TEX_SIZE,
 } from './constants';
 import { toVector3 } from './math';
 
 export type NodePickKind = 'card' | 'border';
 
+/** Presentation form, derived from picture presence (spec 005 US4, FR-007). */
+type NodeForm = 'card' | 'orb';
+
+function formFor(character: Character): NodeForm {
+  return character.picture === undefined ? 'orb' : 'card';
+}
+
+/** Circle segment count for orb pick/ring geometry (smooth at scene scale). */
+const ORB_SEGMENTS = 48;
+
 interface NodeView {
   group: THREE.Group;
+  /** Interior pick mesh ('card' kind): portrait-card plane or orb pick disc. */
   card: THREE.Mesh;
   glow: THREE.Sprite;
   borderHit: THREE.Mesh;
+  form: NodeForm;
   /** Local thickness multiplier the current borderHit geometry was built with. */
   borderScale: number;
   canvas: HTMLCanvasElement;
@@ -104,6 +129,46 @@ function applyFlareGradient(
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 }
 
+/**
+ * Annulus geometry straddling the orb's silhouette (spec 005 US4): the link
+ * ring runs from `ORB_RING_IN * k` inside the pick-disc edge to
+ * `ORB_RING_OUT * k` beyond it — the circular counterpart of the card's
+ * border frame, sharing the card's zone extents and `k` floor so US1's
+ * sizing rules apply to orbs unchanged (clarified rule).
+ */
+function makeOrbRingGeometry(k: number): THREE.ShapeGeometry {
+  const outerR = ORB_DISC_RADIUS + ORB_RING_OUT * k;
+  const innerR = Math.max(0.05, ORB_DISC_RADIUS - ORB_RING_IN * k);
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, innerR, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
+  const geometry = new THREE.ShapeGeometry(shape, ORB_SEGMENTS);
+  const mid = (innerR + outerR) / 2;
+  applyFlareGradient(geometry, (x, y) => Math.hypot(x, y) > mid);
+  return geometry;
+}
+
+/** Border/ring hit geometry for a form at thickness multiplier `k`. */
+function makeBorderGeometryFor(form: NodeForm, k: number): THREE.ShapeGeometry {
+  return form === 'orb' ? makeOrbRingGeometry(k) : makeBorderGeometry(k);
+}
+
+/** Interior pick geometry for a form: card plane or orb disc. */
+function makeInteriorGeometry(form: NodeForm): THREE.BufferGeometry {
+  return form === 'orb'
+    ? new THREE.CircleGeometry(ORB_DISC_RADIUS, ORB_SEGMENTS)
+    : new THREE.PlaneGeometry(CARD_WIDTH, CARD_HEIGHT);
+}
+
+/** Canvas texture dimensions for a form (card portrait vs square orb). */
+function canvasSizeFor(form: NodeForm): { width: number; height: number } {
+  return form === 'orb'
+    ? { width: ORB_TEX_SIZE, height: ORB_TEX_SIZE }
+    : { width: CARD_TEX_W, height: CARD_TEX_H };
+}
+
 /** Additive glow-colored flare material for a border/ring hit mesh (spec 005). */
 function makeFlareMaterial(): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({
@@ -150,9 +215,11 @@ export class NodeManager {
       this.update(character);
       return;
     }
+    const form = formFor(character);
     const canvas = document.createElement('canvas');
-    canvas.width = CARD_TEX_W;
-    canvas.height = CARD_TEX_H;
+    const size = canvasSizeFor(form);
+    canvas.width = size.width;
+    canvas.height = size.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('2D canvas context unavailable');
     const texture = new THREE.CanvasTexture(canvas);
@@ -160,17 +227,17 @@ export class NodeManager {
     texture.anisotropy = 4;
 
     const card = new THREE.Mesh(
-      new THREE.PlaneGeometry(CARD_WIDTH, CARD_HEIGHT),
+      makeInteriorGeometry(form),
       new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.05 }),
     );
     card.userData = { kind: 'card' satisfies NodePickKind, characterId: character.id };
 
-    // Border link zone (spec 003): frame around the card edge, raycast via
-    // explicit list only. Slightly in front of the card plane so it wins the
-    // pick where the frame overlaps the card interior. Rendered as the visible
+    // Border link zone (spec 003): frame/ring around the interior's edge,
+    // raycast via explicit list only. Slightly in front of the interior mesh
+    // so it wins the pick where the two overlap. Rendered as the visible
     // hover flare (spec 005 US1) — raycast hits it whether visible or not, so
     // the visible flare and the pointer target are the same surface.
-    const borderHit = new THREE.Mesh(makeBorderGeometry(1), makeFlareMaterial());
+    const borderHit = new THREE.Mesh(makeBorderGeometryFor(form, 1), makeFlareMaterial());
     borderHit.position.set(0, 0, 0.02);
     borderHit.visible = false; // shown only while hovered (refreshState)
     borderHit.userData = { kind: 'border' satisfies NodePickKind, characterId: character.id };
@@ -200,6 +267,7 @@ export class NodeManager {
       card,
       glow,
       borderHit,
+      form,
       borderScale: 1,
       canvas,
       ctx,
@@ -223,6 +291,8 @@ export class NodeManager {
       this.add(character);
       return;
     }
+    const form = formFor(character);
+    if (form !== view.form) this.switchForm(view, form);
     view.group.position.copy(toVector3(character.position));
     view.name = character.name;
     this.applyStar(view, character);
@@ -230,6 +300,25 @@ export class NodeManager {
       this.applyPicture(view, character.picture);
     }
     this.redraw(view);
+  }
+
+  /**
+   * Picture presence flipped (spec 005 US4): swap the interior and border
+   * geometries in place. The meshes, their userData, and the group survive,
+   * so selection, links, gizmo attachment, and raycast lists stay valid
+   * (contracts invariant 5); position/scale live on the untouched group.
+   */
+  private switchForm(view: NodeView, form: NodeForm): void {
+    view.form = form;
+    view.card.geometry.dispose();
+    view.card.geometry = makeInteriorGeometry(form);
+    // Resizing the canvas clears it; redraw() repaints and re-uploads.
+    const size = canvasSizeFor(form);
+    view.canvas.width = size.width;
+    view.canvas.height = size.height;
+    // Force applyStar's border rebuild so the frame/ring matches the new form
+    // even when the thickness multiplier k is unchanged.
+    view.borderScale = -1;
   }
 
   /** Apply glow color, glow scale, and whole-star scale (spec 002), live. */
@@ -244,13 +333,14 @@ export class NodeManager {
     const starSize = character.starSize ?? 1;
     view.group.scale.setScalar(starSize);
     // Keep the border zone's world thickness above the floor: at small
-    // starSize the local frame is rebuilt proportionally thicker (spec 003).
+    // starSize the local frame/ring is rebuilt proportionally thicker
+    // (spec 003; both forms share the extents and floor — spec 005).
     const baseTotal = BORDER_ZONE_OUT + BORDER_ZONE_IN;
     const k = Math.max(1, BORDER_MIN_WORLD_THICKNESS / (baseTotal * starSize));
     if (Math.abs(k - view.borderScale) > 1e-3) {
       view.borderScale = k;
       view.borderHit.geometry.dispose();
-      view.borderHit.geometry = makeBorderGeometry(k);
+      view.borderHit.geometry = makeBorderGeometryFor(view.form, k);
     }
   }
 
@@ -294,11 +384,12 @@ export class NodeManager {
     this.views.get(id)?.group.position.copy(position);
   }
 
+  /** Interior pick meshes ('card' kind: card plane or orb disc), one per node. */
   cardMeshes(): THREE.Mesh[] {
     return [...this.views.values()].map((v) => v.card);
   }
 
-  /** Invisible border-frame raycast targets, one per node (spec 003). */
+  /** Border frame/ring raycast targets ('border' kind), one per node (spec 003). */
   borderMeshes(): THREE.Mesh[] {
     return [...this.views.values()].map((v) => v.borderHit);
   }
@@ -370,7 +461,11 @@ export class NodeManager {
   }
 
   private redraw(view: NodeView): void {
-    drawCard(view.ctx, view.glowColor, view.name, view.image, view.state);
+    if (view.form === 'orb') {
+      drawOrb(view.ctx, view.glowColor, view.name, view.state);
+    } else {
+      drawCard(view.ctx, view.glowColor, view.name, view.image, view.state);
+    }
     view.texture.needsUpdate = true;
   }
 

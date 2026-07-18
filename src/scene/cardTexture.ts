@@ -45,7 +45,8 @@ function roundedRectPath(
   ctx.closePath();
 }
 
-function ellipsize(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+/** Shared by card and orb labels so names truncate identically (spec 005 US4). */
+export function ellipsize(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
   if (ctx.measureText(text).width <= maxWidth) return text;
   let t = text;
   while (t.length > 1 && ctx.measureText(`${t}…`).width > maxWidth) t = t.slice(0, -1);

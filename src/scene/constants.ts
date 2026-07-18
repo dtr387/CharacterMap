@@ -36,6 +36,21 @@ export const FLARE_INNER_INTENSITY = 1.0;
 export const FLARE_OUTER_INTENSITY = 0.4;
 export const FLARE_OPACITY = 0.85;
 
+/**
+ * Orb form (spec 005 US4): picture-less characters render as a glowing orb
+ * instead of a portrait card. The interior pick disc plus the link ring
+ * roughly match the card's footprint at the same star size (clarified rule):
+ * disc radius 0.9 ≈ card half-extents 0.8×1.0, and the ring reuses the card's
+ * border-zone extents so US1's size floors apply to orbs unchanged. The
+ * visible sphere is drawn smaller inside the disc (clarified: hit area may
+ * exceed the visible sphere), leaving room for the name label.
+ */
+export const ORB_DISC_RADIUS = 0.9;
+export const ORB_RING_OUT = BORDER_ZONE_OUT;
+export const ORB_RING_IN = BORDER_ZONE_IN;
+/** Orb texture resolution (px, square; the pick disc is inscribed in it). */
+export const ORB_TEX_SIZE = 256;
+
 /** Mouse-down travel below this (px) is a click, not a drag (spec, Interactions). */
 export const CLICK_DRAG_THRESHOLD_PX = 4;
 
