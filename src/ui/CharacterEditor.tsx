@@ -358,7 +358,7 @@ function RelationEntry(props: {
     <li>
       <button
         className="cm-relation-entry"
-        onClick={() => selection.set({ kind: 'link', id: link.id })}
+        onClick={() => selection.set({ kind: 'character', id: character.id, relationId: link.id })}
         title="Edit this link"
       >
         <span className="cm-relation-head">
