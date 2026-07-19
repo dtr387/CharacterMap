@@ -16,19 +16,19 @@
 |---|---|---|
 | `none` | — | Nothing selected; both windows closed |
 | `character` | `id: CharacterId`, `relationId?: LinkId` | Character selected (primary). If `relationId` is set, that relation opens beside it |
-| `link` | `id: LinkId`, `characterId?: CharacterId` | Link selected (primary, e.g. scene-clicked). If `characterId` is set, that endpoint's character opens beside it |
+| `link` | `id: LinkId` | Link selected (primary, e.g. scene-clicked), shown alone |
 
 Rules:
 - **At most one relation window and at most one character window** are ever derivable from a Selection (FR-005) — the shape makes >1 of either unrepresentable.
-- **Optional fields absent ⇒ pre-006 behavior** (single window, single highlight): fully backward compatible.
-- **Companion ids are validated on read**: a `relationId`/`characterId` that no longer resolves (deleted, or not actually a relation of the character) renders as no companion — mirroring the existing `getCharacter`/`getLink` null-guards in SidePanel. No invalid state is persisted because Selection is never persisted.
-- **Primary vs companion**: `kind` names the primary (drives scene focus + gizmo target); the companion is the optional other member of the pair.
+- **A link is only ever shown alone** (spec 006 clarification 2026-07-19 / FR-009a): the relation window's "Show beside" picker opens an endpoint by making that character the *primary* (`character` + `relationId`), so there is no link-with-companion state — the paired character always carries the gizmo.
+- **`relationId` absent ⇒ pre-006 behavior** (single window, single highlight): fully backward compatible.
+- **`relationId` is validated on read**: one that no longer resolves (deleted, or not actually a relation of the character) renders as no companion — mirroring the existing `getCharacter`/`getLink` null-guards in SidePanel. No invalid state is persisted because Selection is never persisted.
 
 ## Derived UI state (not stored)
 
 | Derived value | Source | Used by |
 |---|---|---|
-| character window target | `kind==='character' ? id : characterId` | SidePanel character slot; scene node highlight |
+| character window target | `kind==='character' ? id : undefined` | SidePanel character slot; scene node highlight |
 | relation window target | `kind==='link' ? id : relationId` | SidePanel relation slot; scene link highlight |
 | gizmo target | primary character only (`kind==='character' ? id : null`) | scene gizmo |
 | add-relation candidates | `model.characters` minus self minus fully-linked pairs (`model.checkLink`) | RelationChooser |

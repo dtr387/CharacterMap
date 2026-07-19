@@ -6,20 +6,19 @@ import { describeError, modelErrorMessage } from './errors';
 /**
  * Side-panel editor for the selected link, keyed by link id. In the paired
  * view (spec 006) this is the relation window:
- * - `pairedCharacterId` is the character shown beside it (if any); dismiss and
- *   delete return to that character when present, else clear the selection.
- * - `linkPrimary` is true when the link is the primary selection (e.g.
- *   scene-clicked); only then is the endpoint-picker shown, letting the user
- *   choose which endpoint's character opens beside the relation (FR-009).
+ * - `pairedCharacterId` is the character currently shown beside it (if any);
+ *   dismiss and delete return to that character when present, else clear.
+ * - The "Show beside" picker is always present (FR-009a): choosing an endpoint
+ *   opens that character beside the relation as the **primary** selection (it
+ *   gets the movement gizmo); choosing "None" shows the relation alone.
  */
 export function LinkEditor(props: {
   model: CharacterMapModel;
   selection: SelectionStore;
   link: Link;
   pairedCharacterId?: CharacterId;
-  linkPrimary?: boolean;
 }) {
-  const { model, selection, link, pairedCharacterId, linkPrimary } = props;
+  const { model, selection, link, pairedCharacterId } = props;
   const [error, setError] = useState<string | null>(null);
 
   const source = model.getCharacter(link.sourceId);
@@ -34,10 +33,13 @@ export function LinkEditor(props: {
     selection.set(pairedCharacterId ? { kind: 'character', id: pairedCharacterId } : { kind: 'none' });
   };
 
-  // Endpoint-picker (scene-clicked link only): set which endpoint's character
-  // opens beside the relation, or none (FR-009 / US2 sc.5).
-  const pickEndpoint = (characterId?: CharacterId) => {
-    selection.set({ kind: 'link', id: link.id, characterId });
+  // "Show beside" (FR-009a): choosing an endpoint makes that character the
+  // primary selection with this relation open beside it; "None" (undefined)
+  // shows the relation window alone.
+  const showBeside = (characterId?: CharacterId) => {
+    selection.set(
+      characterId ? { kind: 'character', id: characterId, relationId: link.id } : { kind: 'link', id: link.id },
+    );
   };
 
   /**
@@ -95,31 +97,29 @@ export function LinkEditor(props: {
         {source.name} {link.directed ? '→' : '↔'} {target.name}
       </p>
 
-      {linkPrimary && (
-        <div className="cm-field">
-          <span>Show beside</span>
-          <div className="cm-segmented">
-            <button
-              className={pairedCharacterId === link.sourceId ? 'cm-btn cm-btn-active' : 'cm-btn'}
-              onClick={() => pickEndpoint(link.sourceId)}
-            >
-              {source.name}
-            </button>
-            <button
-              className={pairedCharacterId === link.targetId ? 'cm-btn cm-btn-active' : 'cm-btn'}
-              onClick={() => pickEndpoint(link.targetId)}
-            >
-              {target.name}
-            </button>
-            <button
-              className={pairedCharacterId === undefined ? 'cm-btn cm-btn-active' : 'cm-btn'}
-              onClick={() => pickEndpoint(undefined)}
-            >
-              None
-            </button>
-          </div>
+      <div className="cm-field">
+        <span>Show beside</span>
+        <div className="cm-segmented">
+          <button
+            className={pairedCharacterId === link.sourceId ? 'cm-btn cm-btn-active' : 'cm-btn'}
+            onClick={() => showBeside(link.sourceId)}
+          >
+            {source.name}
+          </button>
+          <button
+            className={pairedCharacterId === link.targetId ? 'cm-btn cm-btn-active' : 'cm-btn'}
+            onClick={() => showBeside(link.targetId)}
+          >
+            {target.name}
+          </button>
+          <button
+            className={pairedCharacterId === undefined ? 'cm-btn cm-btn-active' : 'cm-btn'}
+            onClick={() => showBeside(undefined)}
+          >
+            None
+          </button>
         </div>
-      )}
+      </div>
 
       <label className="cm-field">
         <span>Relation type</span>

@@ -93,10 +93,10 @@ Extended to carry an optional companion so both entry points produce a character
 type Selection =
   | { kind: 'none' }
   | { kind: 'character'; id: CharacterId; relationId?: LinkId }   // relationId = relation open beside this character
-  | { kind: 'link'; id: LinkId; characterId?: CharacterId };      // characterId = paired endpoint chosen for a scene-selected link (or absent = none)
+  | { kind: 'link'; id: LinkId };                                 // link shown alone
 ```
 
-Absent optional field = today's exact behavior (fully backward compatible). `relationId`/`characterId` are validated on read (a stale id renders as no companion, like the existing `getCharacter`/`getLink` guards in SidePanel).
+Absent `relationId` = today's exact behavior (fully backward compatible). `relationId` is validated on read (a stale id renders as no companion, like the existing `getCharacter`/`getLink` guards in SidePanel). A link is only ever shown alone: the relation window's always-present "Show beside" picker opens an endpoint by making that character the primary (`character` + `relationId`) — spec 006 clarification 2026-07-19 / FR-009a.
 
 ### Panel rendering (US2/US3)
 
@@ -112,7 +112,7 @@ Character window keeps its current right-side position; the relation window sits
 - Select a different character → `{ kind:'character', newId }` (companion dropped).
 - Dismiss the relation window → `{ kind:'character', id }`.
 - Clear selection → `{ kind:'none' }` (both close).
-- Scene-click a link → `{ kind:'link', id }`; the LinkEditor's endpoint-picker lets the user set `characterId` to the source, the target, or none (FR-009).
+- Scene-click a link → `{ kind:'link', id }` (relation alone); the LinkEditor's always-present "Show beside" picker opens the source or target beside it → `{ kind:'character', id: endpoint, relationId: id }`, or "None" → `{ kind:'link', id }` (FR-009a).
 - Delete the open relation → back to `{ kind:'character', id }` when a paired character exists, else `{ kind:'none' }`.
 
 ### Add relation (US1)
@@ -121,9 +121,9 @@ A control under Relations opens `RelationChooser` (searchable list; excludes the
 
 ### Scene highlight (small change)
 
-`applySelection` (scene/index.ts) currently highlights one item. It becomes: highlight the character node (primary `character` id, or a link's paired `characterId`) **and** the link line (primary `link` id, or a character's `relationId`); gizmo targets the primary character only. Absent companions = today's single highlight.
+`applySelection` (scene/index.ts) currently highlights one item. It becomes: highlight the character node (primary `character` id) **and** the link line (primary `link` id, or a character's `relationId`); gizmo targets the primary character. Absent `relationId` = today's single highlight.
 
-**Intended asymmetry (analyze L2)**: for a scene-clicked link (link-primary), there is no primary character, so the paired character window shows *without* a movement gizmo — unlike when that character is itself the primary selection. This is deliberate (gizmo-on-primary-only avoids transform handles on a companion the user did not select as primary); a worker should not "fix" it.
+**No companion-without-gizmo state (updated 2026-07-19)**: earlier the plan kept a scene-clicked link's paired character as a gizmo-less companion. Per the 2026-07-19 clarification (FR-009a), choosing "Show beside" always makes the endpoint the *primary* character, so a shown character always carries the gizmo and a link is only ever shown alone. The former asymmetry is intentionally gone.
 
 ### Explicitly out of scope (per spec)
 

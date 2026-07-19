@@ -10,24 +10,24 @@
 export type Selection =
   | { kind: 'none' }
   | { kind: 'character'; id: CharacterId; relationId?: LinkId }
-  | { kind: 'link'; id: LinkId; characterId?: CharacterId };
+  | { kind: 'link'; id: LinkId };
 ```
 
-- Additive: the two new fields are optional; every existing consumer keeps compiling and behaving unchanged when they are absent.
+- Additive: the new `relationId` field is optional; every existing consumer keeps compiling and behaving unchanged when it is absent.
 - `SelectionStore` (get/set/subscribe) signature is **unchanged** — only the `Selection` shape widens.
-- `relationId` on a `character` = the relation open beside that character. `characterId` on a `link` = the paired endpoint chosen for a scene-selected link (source, target, or absent = none).
+- `relationId` on a `character` = the relation open beside that character. A `link` is only ever shown alone: choosing a character to "show beside" a relation makes that character the primary (`character` + `relationId`), so there is no link-with-companion state (spec 006 clarification 2026-07-19 / FR-009a).
 - The doc comment's "one side panel: node or link, never both" is replaced to describe the paired view (this is the deliberate reversal of the spec-001 rule).
 
 ### Consumer obligations (frozen behavior)
 
-- **Scene** (`src/scene/index.ts`, `applySelection`): highlight the character node for `kind==='character'` **or** a link's `characterId`; highlight the link line for `kind==='link'` **or** a character's `relationId`; gizmo targets the primary character only (`kind==='character' ? id : null`). Absent companions ⇒ identical to today.
+- **Scene** (`src/scene/index.ts`, `applySelection`): highlight the character node for `kind==='character'`; highlight the link line for `kind==='link'` **or** a character's `relationId`; gizmo targets the primary character (`kind==='character' ? id : null`). Absent `relationId` ⇒ identical to today.
 - **UI** (`SidePanel`): render a character window for the resolved character target and a relation window for the resolved relation target (see data-model.md derived state); each is absent when its target is absent or unresolvable. Character window keeps its current placement; relation window sits beside it.
 - **Neither layer may persist Selection** (it is view-state) — unchanged from today.
 
 ## 2. Internal UI seams (not published contracts)
 
 - `RelationChooser` (`src/ui/RelationChooser.tsx`) — props `{ model, sourceId: CharacterId, onPick(targetId: CharacterId): void, onCancel(): void }`. Renders a searchable character list excluding `sourceId` and any candidate for which `model.checkLink` shows no relation type is still available. UI-internal; not exported from `src/ui/index.ts`.
-- `LinkEditor` gains: an **endpoint-picker** (choose which character, or none, is the paired companion for a scene-selected link → sets `characterId` via `selection.set`), and a **dismiss** control (relation window only). Its delete handler sets selection back to `{ kind:'character', id: <paired> }` when a paired character exists, else `{ kind:'none' }` (today it always sets `none`).
+- `LinkEditor` gains: an always-present **"Show beside" picker** (choose which endpoint character, or none, shows beside the relation — choosing an endpoint sets `{ kind:'character', id: endpoint, relationId: link.id }` so that character becomes primary; "None" sets `{ kind:'link', id }`), and a **dismiss** control (relation window only). Its delete handler sets selection back to `{ kind:'character', id: <paired> }` when a paired character exists, else `{ kind:'none' }` (today it always sets `none`).
 - `CharacterEditor` Relations section gains an **"Add relation"** control; relation entries call `selection.set({ kind:'character', id, relationId: link.id })` instead of `{ kind:'link', id }`.
 
 ## 3. Link-creation reuse (no new model API)

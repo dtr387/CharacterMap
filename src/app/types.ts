@@ -8,16 +8,18 @@ import type { CharacterId, CharacterMapModel, LinkId, Vec3 } from '../model';
 
 /**
  * View-state selection (not part of the saved document). A paired view: a
- * primary member (character or link) named by `kind`, plus an optional
- * companion so a character and one of its relations can show side-by-side
- * (spec 006). This deliberately reverses spec-001's "node or link, never
- * both" rule. Optional companion absent ⇒ pre-006 single-window behavior.
- * Companion ids are validated on read; a stale one renders as no companion.
+ * character may carry an optional `relationId` so one of its relations shows
+ * side-by-side (spec 006), deliberately reversing spec-001's "node or link,
+ * never both" rule. Absent `relationId` ⇒ pre-006 single-window behavior. A
+ * link is only ever shown alone — choosing a character to "show beside" a
+ * relation makes that character the primary (a `character` selection with
+ * `relationId`), so there is no link-with-companion state. The `relationId` is
+ * validated on read; a stale one renders as no companion.
  */
 export type Selection =
   | { kind: 'none' }
   | { kind: 'character'; id: CharacterId; relationId?: LinkId }
-  | { kind: 'link'; id: LinkId; characterId?: CharacterId };
+  | { kind: 'link'; id: LinkId };
 
 export interface SelectionStore {
   readonly current: Selection;

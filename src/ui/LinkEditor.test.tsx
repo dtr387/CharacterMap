@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * LinkEditor tests for the paired-view additions (spec 006 US2):
- *   - the scene-link endpoint-picker sets `characterId` (source / target /
- *     none) on the selection;
+ * LinkEditor tests for the paired-view additions (spec 006 US2 / FR-009a):
+ *   - the "Show beside" picker is always present; choosing an endpoint opens
+ *     that character as the primary selection (with the relation beside it),
+ *     and "None" shows the relation alone;
  *   - dismiss closes the relation window, preserving the link, returning to the
  *     paired character when present else nothing selected;
  *   - delete removes the link and returns to the paired character when present,
@@ -49,7 +50,7 @@ function render(
   model: CharacterMapModel,
   selection: SelectionStore,
   link: Link,
-  extra: { pairedCharacterId?: CharacterId; linkPrimary?: boolean } = {},
+  extra: { pairedCharacterId?: CharacterId } = {},
 ): void {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -66,32 +67,38 @@ function button(text: string): HTMLButtonElement {
   return el as HTMLButtonElement;
 }
 
-describe('LinkEditor endpoint-picker (spec 006 US2 sc.5 / FR-009)', () => {
-  it('is shown only when the link is the primary selection', () => {
+describe('LinkEditor "Show beside" picker (spec 006 FR-009a)', () => {
+  it('is always shown, however the relation was opened', () => {
     const { model, alice, link } = scene();
     const selection = createSelectionStore();
 
-    render(model, selection, link, { pairedCharacterId: alice, linkPrimary: false });
-    expect(document.body.textContent).not.toContain('Show beside');
+    render(model, selection, link, { pairedCharacterId: alice }); // opened beside a character
+    expect(document.body.textContent).toContain('Show beside');
 
     act(() => root!.unmount());
-    render(model, selection, link, { linkPrimary: true });
+    render(model, selection, link, {}); // relation alone (e.g. scene-clicked)
     expect(document.body.textContent).toContain('Show beside');
   });
 
-  it('sets characterId to source, target, or none', () => {
+  it('choosing an endpoint opens that character as the primary selection', () => {
     const { model, alice, bob, link } = scene();
     const selection = createSelectionStore();
-    render(model, selection, link, { linkPrimary: true });
+    render(model, selection, link, {});
 
     act(() => button('Alice').click());
-    expect(selection.current).toEqual({ kind: 'link', id: link.id, characterId: alice });
+    expect(selection.current).toEqual({ kind: 'character', id: alice, relationId: link.id });
 
     act(() => button('Bob').click());
-    expect(selection.current).toEqual({ kind: 'link', id: link.id, characterId: bob });
+    expect(selection.current).toEqual({ kind: 'character', id: bob, relationId: link.id });
+  });
+
+  it('choosing None shows the relation alone', () => {
+    const { model, alice, link } = scene();
+    const selection = createSelectionStore();
+    render(model, selection, link, { pairedCharacterId: alice });
 
     act(() => button('None').click());
-    expect(selection.current).toEqual({ kind: 'link', id: link.id, characterId: undefined });
+    expect(selection.current).toEqual({ kind: 'link', id: link.id });
   });
 });
 
@@ -119,7 +126,7 @@ describe('LinkEditor dismiss & delete (spec 006 US2 sc.4 / FR-008)', () => {
   it('delete returns to nothing selected when there is no paired character', () => {
     const { model, link } = scene();
     const selection = createSelectionStore();
-    render(model, selection, link, { linkPrimary: true });
+    render(model, selection, link, {});
 
     act(() => button('Delete link').click());
     expect(selection.current).toEqual({ kind: 'none' });

@@ -167,16 +167,14 @@ export const mountScene: MountScene = (container, model, selection, actions) => 
   // ---- selection highlight ----------------------------------------------------
   const applySelection = (sel: Selection): void => {
     // Highlight the pair (spec 006): the character node for a primary
-    // character or a link's paired characterId; the link line for a primary
-    // link or a character's relationId. Absent companions ⇒ today's single
-    // highlight. The gizmo targets the primary character only — a companion
-    // character (e.g. a scene-clicked link's endpoint) gets no transform
-    // handles, which is intentional (plan.md "Intended asymmetry").
-    const characterId = sel.kind === 'character' ? sel.id : sel.kind === 'link' ? sel.characterId ?? null : null;
+    // character, and the link line for a primary link or a character's
+    // paired relationId. Absent relationId ⇒ today's single highlight. The
+    // gizmo targets the primary character (the only kind that carries one).
+    const characterId = sel.kind === 'character' ? sel.id : null;
     const linkId = sel.kind === 'link' ? sel.id : sel.kind === 'character' ? sel.relationId ?? null : null;
     nodes.setSelected(characterId);
     links.setSelected(linkId);
-    gizmo.setTarget(sel.kind === 'character' ? sel.id : null);
+    gizmo.setTarget(characterId);
   };
   applySelection(selection.current);
   const unsubscribeSelection = selection.subscribe(applySelection);

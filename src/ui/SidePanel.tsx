@@ -22,10 +22,11 @@ export function SidePanel(props: {
 }) {
   const { model, selection, current, host } = props;
 
-  // Derived targets (data-model.md): the primary named by `kind` plus the
-  // optional companion. Absent companion ⇒ single window as before.
-  const characterTargetId =
-    current.kind === 'character' ? current.id : current.kind === 'link' ? current.characterId : undefined;
+  // Derived targets (data-model.md): a character window for a primary
+  // character, a relation window for a primary link or a character's paired
+  // relationId. A link is only ever shown alone. Absent relationId ⇒ single
+  // window as before.
+  const characterTargetId = current.kind === 'character' ? current.id : undefined;
   const relationTargetId =
     current.kind === 'link' ? current.id : current.kind === 'character' ? current.relationId : undefined;
 
@@ -52,7 +53,6 @@ export function SidePanel(props: {
             selection={selection}
             link={link}
             pairedCharacterId={character?.id}
-            linkPrimary={current.kind === 'link'}
           />
         </div>
       )}
