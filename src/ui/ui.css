@@ -175,6 +175,15 @@
   padding: 14px;
 }
 
+/* The relation window reads as a translucent overlay so the scene shows
+   through behind it (spec 006 polish); the backdrop blur keeps its text
+   legible over bright star glows. --cm-bg is #1b1e24. */
+.cm-window-relation {
+  background: rgba(27, 30, 36, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
 /* The relation window's dismiss control (spec 006): compact ✕ in its header. */
 .cm-window-dismiss {
   flex: none;
