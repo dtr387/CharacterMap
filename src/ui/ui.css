@@ -150,17 +150,45 @@
 
 /* ---- Side panel (right) ---- */
 
+/* Paired view (spec 006): the panel is a right-anchored row of up to two
+   windows. The character window keeps the right edge; the relation window sits
+   to its left (toward the scene). The container itself is transparent and
+   passes pointer events through the gaps — each window re-enables them — so on
+   a narrow viewport the windows overlay the full-width scene (FR-010). */
 .cm-panel {
-  pointer-events: auto;
   position: absolute;
   top: 45px;
   right: 0;
   bottom: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  pointer-events: none;
+}
+
+.cm-window {
+  pointer-events: auto;
   width: 320px;
   overflow-y: auto;
   background: var(--cm-bg);
   border-left: 1px solid var(--cm-border);
   padding: 14px;
+}
+
+/* The relation window reads as a translucent overlay so the scene shows
+   through behind it (spec 006 polish); the backdrop blur keeps its text
+   legible over bright star glows. --cm-bg is #1b1e24. */
+.cm-window-relation {
+  background: rgba(27, 30, 36, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* The relation window's dismiss control (spec 006): compact ✕ in its header. */
+.cm-window-dismiss {
+  flex: none;
+  padding: 2px 8px;
+  line-height: 1;
 }
 
 .cm-panel-title {
@@ -505,6 +533,42 @@
   height: 10px;
   border-radius: 3px;
   flex: none;
+}
+
+/* ---- Add relation (spec 006 US1) ---- */
+
+.cm-add-relation {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+
+.cm-chooser {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--cm-bg-raised);
+  border: 1px solid var(--cm-border);
+  border-radius: 8px;
+}
+
+.cm-chooser-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cm-chooser-title {
+  color: var(--cm-muted);
+  font-size: 12px;
+}
+
+.cm-chooser-results {
+  margin: 0;
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 /* ---- Banner (errors) ---- */

@@ -44,17 +44,30 @@ export function App(props: {
   modelStore: ModelVersionStore;
   /** Pending new-character prompt position, fed by UIController. */
   promptStore: ValueStore<Vec3 | null>;
+  /** Error messages pushed by UIController.showError → the banner (spec 006). */
+  errorStore?: ValueStore<string | null>;
   /** Auto-save health for the one-time inactive notice (spec 004); absent in
    * hosts without auto-save (dev harness), where the UI renders as before. */
   autosave?: AutosaveStatusSource;
 }) {
-  const { model, selection, host, promptStore, autosave } = props;
+  const { model, selection, host, promptStore, errorStore, autosave } = props;
   useModelVersion(props.modelStore); // re-render on every model change
   const current = useSelection(selection);
   const promptPosition = useValueStore(promptStore);
 
   const [banner, setBanner] = useState<string | null>(null);
   const [typesOpen, setTypesOpen] = useState(false);
+
+  // Errors pushed by UIController.showError (e.g. the scene handle-drag
+  // exhausted-pair case, spec 006) surface in the same banner as Toolbar
+  // errors, so the existing Dismiss clears them too.
+  useEffect(() => {
+    if (!errorStore) return;
+    return errorStore.subscribe(() => {
+      const message = errorStore.get();
+      if (message) setBanner(message);
+    });
+  }, [errorStore]);
 
   // One-time auto-save notice (spec 004, FR-007/SC-005): shown on the
   // session's first active→inactive transition — or at mount when storage

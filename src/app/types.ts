@@ -6,10 +6,19 @@
 
 import type { CharacterId, CharacterMapModel, LinkId, Vec3 } from '../model';
 
-/** View-state selection (not part of the saved document). One side panel: node or link, never both. */
+/**
+ * View-state selection (not part of the saved document). A paired view: a
+ * character may carry an optional `relationId` so one of its relations shows
+ * side-by-side (spec 006), deliberately reversing spec-001's "node or link,
+ * never both" rule. Absent `relationId` ⇒ pre-006 single-window behavior. A
+ * link is only ever shown alone — choosing a character to "show beside" a
+ * relation makes that character the primary (a `character` selection with
+ * `relationId`), so there is no link-with-companion state. The `relationId` is
+ * validated on read; a stale one renders as no companion.
+ */
 export type Selection =
   | { kind: 'none' }
-  | { kind: 'character'; id: CharacterId }
+  | { kind: 'character'; id: CharacterId; relationId?: LinkId }
   | { kind: 'link'; id: LinkId };
 
 export interface SelectionStore {
@@ -71,6 +80,13 @@ export interface UIController {
    * (the node is never created — spec, Interactions).
    */
   promptCreateCharacter(position: Vec3): void;
+  /**
+   * Surface an error to the user via the App's banner (spec 006). Lets the
+   * app layer report a cross-layer intent failure — e.g. a scene handle-drag
+   * between two characters who already share every relation type — through the
+   * existing UI seam instead of a blocking window.alert.
+   */
+  showError(message: string): void;
 }
 
 /**

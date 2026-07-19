@@ -5,7 +5,15 @@ import { CharacterEditor } from './CharacterEditor';
 import { LinkEditor } from './LinkEditor';
 import { SearchBar } from './SearchBar';
 
-/** Single side panel following the SelectionStore: node or link, never both. */
+/**
+ * Paired side panel (spec 006). From the extended Selection it resolves up to
+ * two windows — a character window and one relation window — and shows them
+ * side by side. The character window keeps its right-edge placement; the
+ * relation window sits beside it toward the scene. Either is absent when its
+ * target is absent or no longer resolves (stale companion id ⇒ no companion,
+ * mirroring the pre-006 getCharacter/getLink guards). Nothing resolvable ⇒ the
+ * search + empty state, exactly as before.
+ */
 export function SidePanel(props: {
   model: CharacterMapModel;
   selection: SelectionStore;
@@ -14,27 +22,47 @@ export function SidePanel(props: {
 }) {
   const { model, selection, current, host } = props;
 
-  const empty = <EmptyState model={model} selection={selection} host={host} />;
-  let content;
-  if (current.kind === 'character') {
-    const character = model.getCharacter(current.id);
-    content = character ? (
-      <CharacterEditor key={character.id} model={model} selection={selection} character={character} />
-    ) : (
-      empty
+  // Derived targets (data-model.md): a character window for a primary
+  // character, a relation window for a primary link or a character's paired
+  // relationId. A link is only ever shown alone. Absent relationId ⇒ single
+  // window as before.
+  const characterTargetId = current.kind === 'character' ? current.id : undefined;
+  const relationTargetId =
+    current.kind === 'link' ? current.id : current.kind === 'character' ? current.relationId : undefined;
+
+  const character = characterTargetId ? model.getCharacter(characterTargetId) : undefined;
+  const link = relationTargetId ? model.getLink(relationTargetId) : undefined;
+
+  if (!character && !link) {
+    return (
+      <aside className="cm-panel">
+        <div className="cm-window">
+          <EmptyState model={model} selection={selection} host={host} />
+        </div>
+      </aside>
     );
-  } else if (current.kind === 'link') {
-    const link = model.getLink(current.id);
-    content = link ? (
-      <LinkEditor key={link.id} model={model} selection={selection} link={link} />
-    ) : (
-      empty
-    );
-  } else {
-    content = empty;
   }
 
-  return <aside className="cm-panel">{content}</aside>;
+  return (
+    <aside className="cm-panel">
+      {link && (
+        <div className="cm-window cm-window-relation">
+          <LinkEditor
+            key={link.id}
+            model={model}
+            selection={selection}
+            link={link}
+            pairedCharacterId={character?.id}
+          />
+        </div>
+      )}
+      {character && (
+        <div className="cm-window cm-window-character">
+          <CharacterEditor key={character.id} model={model} selection={selection} character={character} />
+        </div>
+      )}
+    </aside>
+  );
 }
 
 /**
