@@ -20,7 +20,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CharacterMapModel } from '../model';
 import { SiteNav } from './SiteNav';
-import type { SiteDestination } from './siteNav';
+import type { SiteDestination } from './siteDestinations';
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;

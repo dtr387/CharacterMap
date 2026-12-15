@@ -1,6 +1,6 @@
 import type { CharacterMapModel } from '../model';
 import { confirmDiscard } from './Toolbar';
-import { SITE_DESTINATIONS, type SiteDestination } from './siteNav';
+import { SITE_DESTINATIONS, type SiteDestination } from './siteDestinations';
 
 /**
  * Always-visible navigation back out to the wider dskrybe.com site (spec 007).
