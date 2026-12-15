@@ -51,6 +51,22 @@
   margin: 0 6px;
 }
 
+/* ---- Site navigation (spec 007) ---- */
+
+/* Sits inline at the start of the toolbar; occupies toolbar space only, so it
+   never overlays the canvas or changes the toolbar height (FR-004, SC-003). */
+.cm-site-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A real anchor styled to match the toolbar's cm-btn controls. */
+.cm-site-nav-link {
+  text-decoration: none;
+  line-height: normal;
+}
+
 /* ---- Buttons & inputs ---- */
 
 .cm-btn {
