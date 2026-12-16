@@ -5,8 +5,18 @@ import type { UIHostActions } from './hostActions';
 import { describeError } from './errors';
 import { parseMapFile, saveMapToDownload } from './persistence';
 import { performRedo, performUndo } from './undoRedo';
+import { SiteNav } from './SiteNav';
 
-const UNSAVED_WARNING = 'You have unsaved changes. Discard them?';
+export const UNSAVED_WARNING = 'You have unsaved changes. Discard them?';
+
+/**
+ * Shared unsaved-changes guard: a clean map passes through; a dirty one asks for
+ * confirmation. Single source of truth reused by the Toolbar's New/Open handlers
+ * and by SiteNav's link-click guard so the rule cannot drift (spec 007 contract §3).
+ */
+export function confirmDiscard(model: CharacterMapModel): boolean {
+  return !model.dirty || window.confirm(UNSAVED_WARNING);
+}
 
 export function Toolbar(props: {
   model: CharacterMapModel;
@@ -23,10 +33,8 @@ export function Toolbar(props: {
   // component through the App's model-version subscription — the unsaved
   // indicator refreshes without any manual re-render nudge.
 
-  const confirmDiscard = () => !model.dirty || window.confirm(UNSAVED_WARNING);
-
   const handleNew = () => {
-    if (!confirmDiscard()) return;
+    if (!confirmDiscard(model)) return;
     try {
       host.replaceDocument(null);
       selection.set({ kind: 'none' });
@@ -37,7 +45,7 @@ export function Toolbar(props: {
   };
 
   const handleOpenClick = () => {
-    if (!confirmDiscard()) return;
+    if (!confirmDiscard(model)) return;
     fileInputRef.current?.click();
   };
 
@@ -72,6 +80,8 @@ export function Toolbar(props: {
 
   return (
     <div className="cm-toolbar">
+      <SiteNav model={model} />
+      <span className="cm-toolbar-sep" />
       <span className="cm-toolbar-title">CharacterMap</span>
       <button className="cm-btn" onClick={handleNew}>
         New
